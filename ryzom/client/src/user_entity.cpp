@@ -77,6 +77,7 @@
 #include "game_share/inventories.h"
 #include "game_share/animal_type.h"
 #include "game_share/bot_chat_types.h"
+#include "game_share/jump_physics.h"
 // Sound animation
 #include "nel/sound/sound_anim_manager.h"
 #include "nel/sound/sound_animation.h"
@@ -176,6 +177,9 @@ CUserEntity::CUserEntity()
 	_FollowMode = false;
 
 	_CheckPrimitive = 0;
+	_Jumping = false;
+	_JumpVerticalVelocity = 0.0;
+	_JumpSequence = 0;
 	// The user is not in collision with someone else.
 	_ColOn = false;
 	// Collisions are not removed.
@@ -1002,6 +1006,25 @@ CVector CUserEntity::getVelocity() const
 }// getVelocity //
 
 //-----------------------------------------------
+// jump :
+// Start a locally predicted physical jump.
+//-----------------------------------------------
+void CUserEntity::jump()
+{
+	if (_Jumping || !_Primitive || isDead() || isSit() || isSwimming() || isRiding())
+		return;
+
+	disableFollow();
+	moveTo(CLFECOMMON::INVALID_SLOT, 0.0, CUserEntity::None);
+	_Jumping = true;
+	_JumpVerticalVelocity = JUMP_PHYSICS::InitialVelocity;
+	++_JumpSequence;
+	_Primitive->setDontSnapToGround(true);
+	if (_CheckPrimitive)
+		_CheckPrimitive->setDontSnapToGround(true);
+}
+
+//-----------------------------------------------
 // speed :
 // Return the Entity Current Speed.
 //-----------------------------------------------
@@ -1223,6 +1246,13 @@ void CUserEntity::applyMotion(CEntityCL *target)
 		_SpeedFactor.addFactorValue(0.005f);
 	}
 	
+	// Gravity is predicted locally. PACS uses speed in metres per second.
+	if (_Jumping)
+	{
+		_JumpVerticalVelocity -= JUMP_PHYSICS::Gravity * DT;
+		speed.z = _JumpVerticalVelocity;
+	}
+
 	// SPEED VECTOR NULL -> NO MOVE
 	if(speed == CVectorD::Null)
 		return;
@@ -1234,7 +1264,9 @@ void CUserEntity::applyMotion(CEntityCL *target)
 		double modif = (100.0f/(float)NetMngr.getMsPerTick());
 		// don't increase speed
 		clamp(modif, 0.0, 1.0);
+		double verticalSpeed = speed.z;
 		speed *= modif;
+		speed.z = verticalSpeed;
 		// Move
 		_HasMoved = true;
 		_Primitive->move(speed, dynamicWI);
@@ -1247,6 +1279,9 @@ void CUserEntity::applyMotion(CEntityCL *target)
 		double modif = (100.0f/(float)NetMngr.getMsPerTick());
 		clamp(modif, 0.0, 1.0);
 		speed *= modif;
+		// Vertical motion is applied directly by pacsMove(), not through
+		// the animation-driven position stage.
+		speed.z = 0.0;
 		speed += pos();
 		sint64 x = (sint64)((sint32)(speed.x * 1000.0));
 		sint64 y = (sint64)((sint32)(speed.y * 1000.0));
@@ -1710,6 +1745,7 @@ bool CUserEntity::sendToServer(CBitMemStream &out)
 		positionMsg.Y = (sint32)(pos().y * 1000);
 		positionMsg.Z = (sint32)(pos().z * 1000);
 		positionMsg.Heading = frontYaw();
+		positionMsg.JumpSequence = _JumpSequence;
 		out.serial(positionMsg);
 		_LastSentClientTick = NetMngr.getCurrentClientTick();
 		return true;
@@ -1765,8 +1801,36 @@ void CUserEntity::checkPos()
 {
 	if(PACS && _Primitive)
 	{
+		// Land only while descending. Water is a landing surface; PACS then
+		// keeps its usual terrain position and the swim code supplies the
+		// visual water offset.
+		if (_Jumping && _JumpVerticalVelocity <= 0.0 && GR)
+		{
+			UGlobalPosition gPos;
+			_Primitive->getGlobalPosition(gPos, dynamicWI);
+			if (gPos.InstanceId != -1)
+			{
+				double landingHeight = GR->getMeanHeight(gPos);
+				float waterHeight = 0.0f;
+				if (GR->isWaterPosition(gPos, waterHeight) && waterHeight > landingHeight)
+					landingHeight = waterHeight;
+
+				CVectorD finalPos = _Primitive->getFinalPosition(dynamicWI);
+				if (finalPos.z <= landingHeight + JUMP_PHYSICS::LandingEpsilon)
+				{
+					_Jumping = false;
+					_JumpVerticalVelocity = 0.0;
+					_Primitive->setDontSnapToGround(false);
+					if (_CheckPrimitive)
+						_CheckPrimitive->setDontSnapToGround(false);
+					finalPos.z = landingHeight;
+					_Primitive->setGlobalPosition(finalPos, dynamicWI, UGlobalPosition::Unspecified);
+				}
+			}
+		}
+
 		// Is in water ?
-		if(GR)
+		if(GR && !_Jumping)
 		{
 			UGlobalPosition gPos;
 			_Primitive->getGlobalPosition(gPos, dynamicWI);
@@ -1846,6 +1910,7 @@ void CUserEntity::checkPos()
 			_CheckPrimitive = PACS->addNonCollisionablePrimitive(_Primitive);
 			_CheckPrimitive->setOcclusionMask(MaskColNone);	// Collide with nothing
 			_CheckPrimitive->setCollisionMask(MaskColNone);	// Collide with nothing
+			_CheckPrimitive->setDontSnapToGround(_Jumping);
 			_LastPositionValidated = pos();
 		}
 		if(_CheckPrimitive)
@@ -1908,6 +1973,12 @@ bool CUserEntity::testPacsPos( CVectorD& posToTest )
 //-----------------------------------------------
 void CUserEntity::tp(const CVectorD &dest)
 {
+	_Jumping = false;
+	_JumpVerticalVelocity = 0.0;
+	if (_Primitive)
+		_Primitive->setDontSnapToGround(false);
+	if (_CheckPrimitive)
+		_CheckPrimitive->setDontSnapToGround(false);
 	// Remove the selection.
 	UserEntity->selection(CLFECOMMON::INVALID_SLOT);
 	// Update PACS
@@ -2385,6 +2456,9 @@ double CUserEntity::getMaxSpeed()	const // virtual
 //-----------------------------------------------
 void CUserEntity::snapToGround()
 {
+	if (_Jumping)
+		return;
+
 	CEntityCL::snapToGround();
 
 	updateSound (ryzomGetLocalTime ());
@@ -4529,4 +4603,3 @@ void CUserEntity::trader(const CLFECOMMON::TCLEntityId &slot)
 	if (_Trader != CLFECOMMON::INVALID_SLOT)
 		EntitiesMngr.refreshInsceneInterfaceOfFriendNPC(_Trader);
 }
-

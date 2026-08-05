@@ -1471,11 +1471,38 @@ void CEntityCL::pacsMove(const CVectorD &vect)
 		return;
 	}
 
+	// Other players do not receive an explicit jump flag. Their replicated Z
+	// is enough to decide whether PACS must preserve height above the surface.
+	if (!isUser() && !flyer())
+	{
+		UGlobalPosition currentGPos;
+		_Primitive->getGlobalPosition(currentGPos, dynamicWI);
+		if (currentGPos.InstanceId != -1)
+		{
+			double surfaceHeight = GR->getMeanHeight(currentGPos);
+			float waterHeight = 0.0f;
+			if (GR->isWaterPosition(currentGPos, waterHeight) && waterHeight > surfaceHeight)
+				surfaceHeight = waterHeight;
+			bool wasAirborne = _Primitive->getDontSnapToGround();
+			bool isAirborne = vect.z > surfaceHeight + 0.15;
+			_Primitive->setDontSnapToGround(isAirborne);
+			if (wasAirborne && !isAirborne)
+			{
+				_Primitive->setGlobalPosition(vect, dynamicWI, UGlobalPosition::Unspecified);
+				_FinalPacsPos = _Primitive->getFinalPosition(dynamicWI);
+			}
+		}
+	}
+
 	if ( _SetGlobalPositionDone )
 	{
 		// Change the position of the entity in PACS and apply the new position to the entity.
-		CVectorD deltaPos ((vect.x - _FinalPacsPos.x)/ DT, (vect.y - _FinalPacsPos.y)/ DT, 0);
-		if ((fabs (deltaPos.x) > 0.05) || (fabs (deltaPos.y) > 0.05))
+		CVectorD deltaPos ((vect.x - _FinalPacsPos.x)/ DT, (vect.y - _FinalPacsPos.y)/ DT, 0.0);
+		if (_Primitive->getDontSnapToGround())
+		{
+			deltaPos.z = isUser() ? pacsVerticalSpeed() : (vect.z - _FinalPacsPos.z) / DT;
+		}
+		if ((fabs (deltaPos.x) > 0.05) || (fabs (deltaPos.y) > 0.05) || (fabs (deltaPos.z) > 0.05))
 		{
 			_HasMoved = true;
 			_Primitive->move (deltaPos, dynamicWI);
@@ -1539,7 +1566,7 @@ void CEntityCL::pacsFinalizeMove()	// virtual
 			}
 
 			// If the entity do not fly, update Z value (X,Y should be the same or close and to avoid a pb with a too small move, just keep them)
-			if(!flyer())
+			if(!flyer() && !_Primitive->getDontSnapToGround())
 				pos().z = _FinalPacsPos.z;
 		}
 	}
@@ -1627,6 +1654,9 @@ void CEntityCL::updateCluster()
 //---------------------------------------------------
 void CEntityCL::snapToGround()
 {
+	if (_Primitive && _Primitive->getDontSnapToGround())
+		return;
+
 	// While PACS not done, do not try to snap.
 	if(_SetGlobalPositionDone == false)
 		return;
@@ -3610,4 +3640,3 @@ void CEntityCL::removeStateFx()
 		_StateFXName.clear();
 	}
 }
-

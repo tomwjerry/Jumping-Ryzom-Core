@@ -117,6 +117,11 @@ public:
 	 */
 	 void applyMotion(CEntityCL *target);
 
+	/// Start a physical jump if the user is currently grounded.
+	void jump();
+	bool isJumping() const { return _Jumping; }
+	virtual double pacsVerticalSpeed() const { return _Jumping ? _JumpVerticalVelocity : 0.0; }
+
 	/**
 	 * Apply ForceLook (computed at prec applyMotion).
 	 */
@@ -595,6 +600,10 @@ protected:
 	NLPACS::UGlobalPosition		_LastGPosSent;
 	/// Primitive used to check if the server will accept the current move.
 	NLPACS::UMovePrimitive		*_CheckPrimitive;
+	/// Locally predicted vertical jump state.
+	bool						_Jumping;
+	double						_JumpVerticalVelocity;
+	uint16						_JumpSequence;
 
 	CLFECOMMON::TCLEntityId		_MoveToSlot;
 	double						_MoveToDist;

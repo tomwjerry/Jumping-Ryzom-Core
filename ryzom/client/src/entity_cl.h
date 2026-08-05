@@ -454,6 +454,8 @@ public:
 	void pacsPos(const NLMISC::CVectorD &vect, const NLPACS::UGlobalPosition &globPos = NLPACS::UGlobalPosition());
 	/// Move the PACS position and the entity position too. This is fast. The PACS position will be available after the PACS::evalCollsion call.
 	void pacsMove(const NLMISC::CVectorD &vect);
+	/// Vertical speed supplied by locally predicted airborne entities.
+	virtual double pacsVerticalSpeed() const { return 0.0; }
 	/**	Update the PACS position after the evalCollision. The entity position is set too. This is fast.
 	 *	If the entity position is too far from its PACS position, setGlobalPosition is called.
 	 *	After this call, the position.z is valid.

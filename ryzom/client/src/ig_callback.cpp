@@ -52,9 +52,6 @@
 #define new DEBUG_NEW
 #endif
 
-#define RZ_PRIM_ZEXT_BLOCK_AVOIDANCE	2.0f
-
-
 H_AUTO_DECL(RZ_IGCallback)
 
 ///===================================================================================
@@ -216,15 +213,6 @@ void CIGCallback::CIGInstance::instanceGroupAdded()
 			// insert the matching primitive block
 			addedPrims.clear();
 			_Owner->_MoveContainer->addCollisionnablePrimitiveBlock(pbIt->second, 0, 1, &addedPrims, angle, pos, true, scale);
-			// Yoyo: For each primitive, increment its height, to avoid blocking bugs
-			for(uint i=0;i<addedPrims.size();i++)
-			{
-				// do it only for obstacle, non trigerrable(?) prims
-				if(addedPrims[i] && addedPrims[i]->getObstacle() && addedPrims[i]->getTriggerType()==NLPACS::UMovePrimitive::NotATrigger)
-				{
-					addedPrims[i]->setHeight(addedPrims[i]->getHeight() + RZ_PRIM_ZEXT_BLOCK_AVOIDANCE);
-				}
-			}
 			// for future remove
 			_MovePrimitives.insert(_MovePrimitives.end(), addedPrims.begin(), addedPrims.end());
 		}
@@ -529,5 +517,4 @@ void createInstancesFromMoveContainer(NL3D::UScene *scene, NLPACS::UMoveContaine
 		}
 	}
 }
-
 

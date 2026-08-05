@@ -70,7 +70,9 @@
 #	endif
 #	ifdef _MSC_VER
 #		define NL_COMP_VC
-#		if _MSC_VER >= 1920
+#       if _MSC_VER >= 1938
+#           define NL_COMP_VC_VERSION 142
+#		elif _MSC_VER >= 1920
 #			define NL_COMP_VC14
 #			define NL_COMP_VC_VERSION 142
 #		elif _MSC_VER >= 1910

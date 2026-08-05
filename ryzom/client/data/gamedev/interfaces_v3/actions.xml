@@ -84,6 +84,7 @@
 	<action name="toggle_sit_stand"	hardtext="uiMoveToggleSitStand" contexts="game, r2ed_anim_test"/>
 	<action name="forward"			hardtext="uiMoveForward" macroisable="false" />
 	<action name="backward"			hardtext="uiMoveBackward" macroisable="false" />
+	<action name="jump"				hardtext="uiMoveJump" macroisable="false" />
 	<action name="turn_left"		hardtext="uiMoveTurnLeft" macroisable="false" />
 	<action name="turn_right"		hardtext="uiMoveTurnRight" macroisable="false" />
 	<action name="strafe_left"		hardtext="uiMoveStrafeLeft" macroisable="false" />

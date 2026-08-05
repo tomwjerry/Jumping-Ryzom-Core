@@ -54,6 +54,8 @@
 #include "server_share/combat_vision_delta.h"
 #include "server_share/animal_hunger.h"
 #include "game_share/generic_xml_msg_mngr.h"
+#include "game_share/jump_physics.h"
+#include "game_share/mode_and_behaviour.h"
 #include "game_share/utils.h"
 
 // R2 share
@@ -2108,7 +2110,7 @@ void CWorldPositionManager::removeCombatVision(CWorldEntity *entity)
 /****************************************************************\
 						movePlayer()
 \****************************************************************/
-void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y, sint32 z, float theta, TGameCycle tick, bool forceTick)
+void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y, sint32 z, float theta, TGameCycle tick, uint16 jumpSequence, bool forceTick)
 {
 	STOP_IF(IsRingShard,"Illegal use of CWorldPositionManager on ring shard");
 	H_AUTO(CWorldPositionManager_movePlayer);
@@ -2128,7 +2130,8 @@ void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y,
 	if (entity->hasControl())
 	{
 		// Call movePlayer() on the mount instead of the player
-		movePlayer(entity->getControlled(), x, y, z, theta, tick, forceTick);
+		// Riding entities do not jump in this first implementation.
+		movePlayer(entity->getControlled(), x, y, z, theta, tick, 0, forceTick);
 		return;
 	}
 
@@ -2175,10 +2178,11 @@ void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y,
 	bool								correctPos = false;
 
 	// 
+	const sint32						cleanZ = z & ~7;
 	CVectorD							movVector = entity->localMotion() ? 
-												CVectorD((double)(x-entity->LocalX())*0.001, (double)(y-entity->LocalY())*0.001, (double)(z-entity->LocalZ())*0.001) :
-												CVectorD((double)(x-entity->X())*0.001,		 (double)(y-entity->Y())*0.001,		 (double)(z-entity->Z())*0.001);
-	CVectorD							targetPos = CVectorD(x*0.001, y*0.001, z*0.001);
+												CVectorD((double)(x-entity->LocalX())*0.001, (double)(y-entity->LocalY())*0.001, (double)(cleanZ-(entity->LocalZ()&~7))*0.001) :
+												CVectorD((double)(x-entity->X())*0.001,		 (double)(y-entity->Y())*0.001,		 (double)(cleanZ-(entity->Z()&~7))*0.001);
+	CVectorD							targetPos = CVectorD(x*0.001, y*0.001, cleanZ*0.001);
 	CVectorD							finalPos;
 
 	NLMISC::TGameCycle ticksSinceLastUpdate = tick - lastTick;
@@ -2223,7 +2227,9 @@ void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y,
 
 		if (movNorm > sqr(maxDist))
 		{
-			movVector *= (maxDist / sqrt(movNorm));
+			double ratio = maxDist / sqrt(movNorm);
+			movVector.x *= ratio;
+			movVector.y *= ratio;
 			// nlwarning("Player limitSpeed=%2.f, entitySpeed=%.2f, masterSpeed=%.2f", limitSpeedToUse, maxSpeed(), mountWalkSpeed);
 		}
 	}
@@ -2234,8 +2240,33 @@ void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y,
 		uint8	wi = (uint8)((_CurrentWorldImage+_NbDynamicWorldImages-1-CTickEventHandler::getGameCycle()+tick)%_NbDynamicWorldImages+1);
 
 		CPlayerInfos	*pi = entity->PlayerInfos;
+		bool jumpDescending = false;
 		if (pi != NULL)
 		{
+			// A sequence change is a jump request. Never trust the client Z;
+			// reconstruct the ballistic arc from server time instead.
+			CMirrorPropValueRO<MBEHAV::TMode> mode(TheDataset, entity->Index, DSPropertyMODE);
+			bool jumpAllowed = mode().Mode == MBEHAV::NORMAL
+				|| mode().Mode == MBEHAV::COMBAT
+				|| mode().Mode == MBEHAV::COMBAT_FLOAT;
+			if (jumpAllowed && !pi->Jumping && jumpSequence != pi->LastJumpSequence)
+			{
+				pi->Jumping = true;
+				pi->LastJumpSequence = jumpSequence;
+				pi->JumpStartTick = tick;
+				pi->JumpStartZ = (entity->Z() & ~7) * 0.001;
+			}
+
+			if (pi->Jumping)
+			{
+				double jumpTime = (tick - pi->JumpStartTick) * CTickEventHandler::getGameTimeStep();
+				double expectedZ = pi->JumpStartZ + JUMP_PHYSICS::InitialVelocity * jumpTime
+					- 0.5 * JUMP_PHYSICS::Gravity * jumpTime * jumpTime;
+				movVector.z = expectedZ - (entity->Z() & ~7) * 0.001;
+				jumpDescending = jumpTime >= JUMP_PHYSICS::InitialVelocity / JUMP_PHYSICS::Gravity;
+			}
+			entity->Primitive->setDontSnapToGround(pi->Jumping);
+
 			// Log plyer motion
 			CPlayerInfos::CPlayerPos	ppos;
 			ppos.AtTick = CTickEventHandler::getGameCycle();
@@ -2269,9 +2300,32 @@ void CWorldPositionManager::movePlayer(CWorldEntity *entity, sint32 x, sint32 y,
 
 		if (retriever != NULL)
 		{
+			if (pi != NULL && pi->Jumping && jumpDescending && gp.InstanceId != -1)
+			{
+				double landingHeight = retriever->getMeanHeight(gp);
+				float waterHeight = 0.0f;
+				if (retriever->isWaterPosition(gp, waterHeight) && waterHeight > landingHeight)
+					landingHeight = waterHeight;
+
+				if (finalPos.z <= landingHeight + JUMP_PHYSICS::LandingEpsilon)
+				{
+					pi->Jumping = false;
+					entity->Primitive->setDontSnapToGround(false);
+					finalPos.z = landingHeight;
+					entity->Primitive->setGlobalPosition(finalPos, wi, UGlobalPosition::Unspecified);
+					finalPos = entity->Primitive->getFinalPosition(wi);
+					entity->Primitive->getGlobalPosition(gp, wi);
+				}
+			}
+
 			interior = retriever->isInterior(gp);
-			float	dummy;
-			water = retriever->isWaterPosition(gp, dummy);
+			if (pi == NULL || !pi->Jumping)
+			{
+				float dummy;
+				water = retriever->isWaterPosition(gp, dummy);
+			}
+			else
+				water = false;
 		}
 
 		// if the final position is more than one meter away from the param position, correct entity position
@@ -3353,8 +3407,6 @@ void	CWorldPositionManager::displayVisionCells(NLMISC::CLog *log)
 
 /*
 */
-
-
 
 
 

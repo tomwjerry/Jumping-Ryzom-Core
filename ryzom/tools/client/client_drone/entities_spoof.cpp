@@ -27,8 +27,8 @@ void CUserEntity::sendToServer(CBitMemStream &out)
 	positionMsg.Y = (sint32)(pos().y * 1000);
 	positionMsg.Z = (sint32)(pos().z * 1000);
 	positionMsg.Heading = frontYaw(); //frand(6.28f);
+	positionMsg.JumpSequence = 0;
 	out.serial(positionMsg);
 }
-
 
 

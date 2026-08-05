@@ -66,7 +66,9 @@ void cbClientPosition( CMessage& msgin, const string &serviceName, NLNET::TServi
 	NLMISC::TGameCycle	tick;
 	sint32				x, y, z;
 	float				heading;
+	uint16				jumpSequence;
 	msgin.serial(tick, x, y, z, heading);
+	msgin.serial(jumpSequence);
 
 	if (IsRingShard)
 	{
@@ -145,7 +147,7 @@ void cbClientPosition( CMessage& msgin, const string &serviceName, NLNET::TServi
 		//CWorldPositionManager::setEntityPosition(id, x, y, z, heading, tick);
 		if (player->getType() == CWorldEntity::Player && player->CheckMotion && player->PosInitialised)
 		{
-			CWorldPositionManager::movePlayer(player, x, y, z, heading, tick);
+			CWorldPositionManager::movePlayer(player, x, y, z, heading, tick, jumpSequence);
 		}
 	}
 } // cbClientPosition //
@@ -173,4 +175,3 @@ void CClientMessages::init()
 void CClientMessages::release()
 {
 }
-

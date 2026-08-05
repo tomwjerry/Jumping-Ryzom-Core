@@ -159,6 +159,18 @@ class CAHBackward    : public CAHMove
 REGISTER_ACTION_HANDLER (CAHBackward, "backward");
 
 // ------------------------------------------------------------------------------------------------
+class CAHJump : public IActionHandler
+{
+public:
+	virtual void execute (CCtrlBase * /* pCaller */, const string &/* Params */)
+	{
+		if (UserEntity)
+			UserEntity->jump();
+	}
+};
+REGISTER_ACTION_HANDLER (CAHJump, "jump");
+
+// ------------------------------------------------------------------------------------------------
 class CAHToggleAutoWalk: public IActionHandler
 {
 public:

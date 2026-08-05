@@ -568,6 +568,7 @@ public:
 	sint32	Y;
 	sint32	Z;
 	float	Heading;
+	uint16	JumpSequence;
 
 	void serial(NLMISC::CBitMemStream &f)
 	{
@@ -577,6 +578,7 @@ public:
 		f.serial(Y);
 		f.serial(Z);
 		f.serial(Heading);
+		f.serial(JumpSequence);
 	}
 };
 
@@ -809,5 +811,4 @@ namespace NPC_ICON
 #endif // RY_MSG_CLIENT_SERVER_H
 
 /* End of msg_client_server.h */
-
 

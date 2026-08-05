@@ -5608,9 +5608,10 @@ void CCharacterCL::updateStages()
 			// Compute the distance to the first position
 			double distToFirst   = (CVectorD(posInStage.x, posInStage.y, 0.0) - CVectorD(          posTmp.x,           posTmp.y, 0.0)).norm();
 			double distToLimiter = (CVectorD(posInStage.x, posInStage.y, 0.0) - CVectorD(_PositionLimiter.x, _PositionLimiter.y, 0.0)).norm();
+			bool sameHeight = fabs(posInStage.z - posTmp.z) < 0.05;
 			// Check if the first pos is Not the same as the current entity pos
-			if((distToFirst   < ClientCfg.DestThreshold)
-			|| (distToLimiter <=  ClientCfg.PositionLimiterRadius))
+			if(sameHeight && ((distToFirst   < ClientCfg.DestThreshold)
+			|| (distToLimiter <=  ClientCfg.PositionLimiterRadius)))
 			{
 				// The FIRST POSITION is the SAME as the CURRENT entity POSITION -> REMOVE POSITION in the stage
 				stage.removeProperty(CLFECOMMON::PROPERTY_POSX);
@@ -6771,6 +6772,22 @@ ADD_METHOD(void CCharacterCL::updatePos(const TTime &currentTimeInMs, CEntityCL 
 					pos(pos() + vectToFirstPos*(move/dist2FirstPos()));
 			}
 			// Else : There is no move.
+		}
+		else if(posInStage)
+		{
+			if(_FirstPos != INVALID_POS && ((_LastFrameTime+loopTimeStep) >= stageTime))
+			{
+				// A Z-only replicated position (a standing jump) has no planar
+				// animation distance. Apply it when its stage time is reached.
+				buLoopTimeStep = loopTimeStep;
+				loopTimeStep = stageTime - _LastFrameTime;
+				if(loopTimeStep > checkLoopTimeStep)
+					loopTimeStep = checkLoopTimeStep;
+				if(loopTimeStep < 0.0)
+					loopTimeStep = 0.0;
+				pos(_FirstPos);
+				stageReach = true;
+			}
 		}
 		else
 		{
@@ -10417,4 +10434,3 @@ void CCharacterCL::setDead()	// virtual
 	// The character now won't be an obstacle anymore
 	_Primitive->setOcclusionMask(MaskColNone);
 }// setDead //
-

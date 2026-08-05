@@ -652,7 +652,7 @@ public:
 	 * \param theta teta angle of entity
 	 * \param tick game tick of update
 	 */
-	static void	movePlayer(CWorldEntity *entity, sint32 x, sint32 y, sint32 z, float theta, NLMISC::TGameCycle tick, bool forceTick=false );
+	static void	movePlayer(CWorldEntity *entity, sint32 x, sint32 y, sint32 z, float theta, NLMISC::TGameCycle tick, uint16 jumpSequence, bool forceTick=false );
 
 
 	/**

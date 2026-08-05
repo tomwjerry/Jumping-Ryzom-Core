@@ -39,7 +39,7 @@
   <key name="KeyF12" ctrl="0" action="no_target" /> 
   <key name="KeyF10" ctrl="0" action="self_target" /> 
   <key name="KeyF6" ctrl="0" action="toggle_combat" /> 
-  <key name="KeySPACE" action="front_selection" params="ennemy" />
+  <key name="KeySPACE" action="jump" />
   <key name="KeySPACE" ctrl="1" action="front_selection" params="friend"/>
   <key name="KeyF1" ctrl="1" action="target_teammate_shortcut" params="indexInTeam=1"/>
   <key name="KeyF2" ctrl="1" action="target_teammate_shortcut" params="indexInTeam=2"/>

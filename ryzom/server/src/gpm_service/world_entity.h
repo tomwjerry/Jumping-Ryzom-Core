@@ -359,6 +359,10 @@ public:
 		CheckSpeed = true;
 		Indoor = false;
 		EnableVisionProcessing = true;
+		Jumping = false;
+		LastJumpSequence = 0;
+		JumpStartTick = 0;
+		JumpStartZ = 0.0;
 	}
 
 	/// get playerId
@@ -417,6 +421,11 @@ public:
 
 	bool						CheckSpeed;
 	bool						Indoor;
+	/// Server-authoritative ballistic jump state.
+	bool						Jumping;
+	uint16						LastJumpSequence;
+	NLMISC::TGameCycle			JumpStartTick;
+	double						JumpStartZ;
 
 	/// Who I can see flag field
 	uint32						WhoICanSee;
