@@ -39,7 +39,7 @@ runs:
 
     - uses: lukka/run-vcpkg@v11
 
-    - uses: actions/cache/restore@v4
+    - uses: actions/cache/restore@v5
       id: vcpkg-cache
       with:
         path: ${{ inputs.vcpkg-cache-dir}}
@@ -57,7 +57,7 @@ runs:
           libjpeg-dev \
           libgif-dev libfreetype-dev \
           freeglut3-dev \
-          liblua5.2-dev libluabind-dev libcpptest-dev \
+          liblua5.2-dev libluabind-dev \
           libogg-dev libvorbis-dev libopenal-dev \
           libavcodec-dev libavformat-dev libavdevice-dev libswscale-dev libpostproc-dev \
           libmysqlclient-dev \
@@ -66,7 +66,7 @@ runs:
           libgsf-1-dev \
           qtbase5-dev qttools5-dev qttools5-dev-tools
 
-    - name: Install Dependency
+    - name: Install NeL
       if: runner.os == 'Linux'
       shell: bash
       run: >
@@ -89,7 +89,7 @@ runs:
       shell: bash
       run: cmake --preset ${{ inputs.cmake-preset }}
 
-    - uses: actions/cache/save@v4
+    - uses: actions/cache/save@v5
       if: ( ! cancelled() )
       with:
         path: ${{ inputs.vcpkg-cache-dir }}

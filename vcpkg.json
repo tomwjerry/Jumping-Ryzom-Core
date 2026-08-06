@@ -43,8 +43,7 @@
     }
   ],
   "default-features": [
-    "pipeline-max",
-    "testing"
+    "pipeline-max"
   ],
   "features": {
     "pipeline-max": {
@@ -56,19 +55,13 @@
     "qt": {
       "description": "Builds with QT",
       "dependencies": [
-        "qt"
+        "qt5"
       ]
     },
     "mysql": {
       "description": "Builds with MySQL",
       "dependencies": [
         "libmariadb"
-      ]
-    },
-    "testing": {
-      "description": "Builds tests",
-      "dependencies": [
-        "cpptest"
       ]
     }
   }
