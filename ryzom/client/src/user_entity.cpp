@@ -176,14 +176,10 @@ CUserEntity::CUserEntity()
 	_PermanentDeath = false;
 	_FollowMode = false;
 
-<<<<<<< HEAD
-	_CheckPrimitive = 0;
 	_Jumping = false;
 	_JumpVerticalVelocity = 0.0;
 	_JumpSequence = 0;
-=======
 	_CheckPrimitive = nullptr;
->>>>>>> upstream
 	// The user is not in collision with someone else.
 	_ColOn = false;
 	// Collisions are not removed.
