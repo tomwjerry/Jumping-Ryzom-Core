@@ -125,6 +125,11 @@ IGuildManager &IGuildManager::getInstance()
 	return *(CGuildManager::getInstance());
 }
 
+bool IGuildManager::hasInstance()
+{
+	return CGuildManager::isInitialized();
+}
+
 const std::string &CGuildManager::getCommandHandlerName() const
 {
 	static string name("guildManager");
@@ -182,7 +187,9 @@ void CGuildManager::release()
 		_Instance = NULL;
 	}
 
-	IGuildUnifier::getInstance()->guildManagerReleased();
+	// (a service without the guild unifier module has no one to tell)
+	if (IGuildUnifier::isInitialized())
+		IGuildUnifier::getInstance()->guildManagerReleased();
 }
 
 //----------------------------------------------------------------------------
@@ -756,11 +763,6 @@ void CGuildManager::createGuildStep2(uint32 guildId, const ucstring &guildName, 
 	TPendingGuildCreate pgc = it->second;
 	_PendingGuildCreates.erase(it);
 
-	if (result != CHARSYNC::TCharacterNameResult::cnr_ok)
-	{
-		// no valid name
-		return;
-	}
 	TLogContext_Item_CreateGuild itemContext(pgc.CreatorChar);
 
 	// Rebuild a proxy
@@ -772,6 +774,16 @@ void CGuildManager::createGuildStep2(uint32 guildId, const ucstring &guildName, 
 	}
 
 	CGuildCharProxy proxy(character->getCharacter());
+
+	// the shard unifier rejected the name: tell the player why
+	if (result != CHARSYNC::TCharacterNameResult::cnr_ok)
+	{
+		if (result == CHARSYNC::TCharacterNameResult::cnr_already_exist)
+			proxy.sendSystemMessage("GUILD_NAME_ALREADY_EXISTS");
+		else
+			proxy.sendSystemMessage("GUILD_INVALID_NAME");
+		return;
+	}
 
 	// recheck if interlocutor is ok
 	CCreature * bot = proxy.getInterlocutor();
@@ -907,6 +919,13 @@ void CGuildManager::deleteGuild(uint32 id)
 	}
 
 	_ExistingGuildNames.erase( NLMISC::toCaseInsensitive( guild->getName().toUtf8() ) );
+
+	// The guild's missions are abandoned: deleting the guild does not delete them, and left instanciated they stay in the
+	// mission manager, which fails the first mission whose mono timer is up until it leaves that list: without its guild,
+	// it never does
+	while (!guild->getMissions().empty())
+		guild->removeMission((uint)guild->getMissions().size() - 1, mr_abandon);
+
 	guild->unregisterGuild();
 
 	if (!guild->isProxy())

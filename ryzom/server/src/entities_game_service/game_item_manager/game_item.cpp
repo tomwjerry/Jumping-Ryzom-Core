@@ -1074,6 +1074,7 @@ void CGameItem::setSapLoad( uint32 sap )
 void CGameItem::applyEnchantment( const vector< CSheetId >& action ) 
 { 
 	_Enchantment = action; 
+	m_EnchantmentChecked = false;
 
 	if (getInventory() != NULL)
 		getInventory()->onItemChanged(getInventorySlot(), INVENTORIES::TItemChangeFlags(INVENTORIES::itc_enchant));
@@ -1087,6 +1088,7 @@ void CGameItem::resetEnchantment()
 	_SapLoad = 0;
 	_Enchantment.clear();
 	contReset( _Enchantment );
+	m_EnchantmentChecked = false;
 	_LatencyEndDate = 0;
 
 	if (getInventory() != NULL)
@@ -1277,6 +1279,7 @@ void CGameItem::clear()
 	// clear the enchantment
 	_Enchantment.clear();
 	contReset(_Enchantment);
+	m_EnchantmentChecked = false;
 
 	_CraftParameters = NULL;
 
@@ -3677,7 +3680,9 @@ uint16 CGameItem::getClientEnchantValue() const
 	}
 	if ( sabrinaValue != 0)
 	{
-		return uint8( 1 + sapLoad / (uint32)(sabrinaValue * sabrinaRelativeValue) );
+		// the client shows value - 1 on the item icon; the field is 10 bits wide and 999 is the
+		// largest count that still reads as a cap on the icon, so the value saturates at 1000
+		return (uint16)std::min(1000u, 1 + sapLoad / (uint32)(sabrinaValue * sabrinaRelativeValue));
 	}
 	else
 	{
@@ -4307,6 +4312,6 @@ NLMISC_COMMAND(testItemSystem,"call CGameItem::testItemsForBugs()","")
 //-----------------------------------------------
 NLMISC_COMMAND(displayItemsStats,"Display items stats and memory allocation","")
 {
-	log.displayNL( CGameItem::showItemsStats().c_str() );
+	log.displayNL("%s", CGameItem::showItemsStats().c_str());
 	return true;
 }

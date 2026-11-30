@@ -153,6 +153,7 @@
 #include "main_loop_debug.h"
 #include "main_loop_temp.h"
 #include "main_loop_utilities.h"
+#include "client_ctrl.h"
 
 
 ///////////
@@ -589,6 +590,8 @@ void clearBuffers()
 void renderScene(bool forceFullDetail, bool bloom)
 {
 	CTextureUser *effectRenderTarget = nullptr;
+	// no effect render target is made for a window without area: the bloom has no picture to work on then
+	bool defaultRenderTarget = false;
 	if (bloom && Driver->supportBloomEffect())
 	{
 		// set bloom parameters before applying bloom effect
@@ -596,7 +599,7 @@ void renderScene(bool forceFullDetail, bool bloom)
 		CBloomEffect::getInstance().setDensityBloom((uint8)ClientCfg.DensityBloom);
 
 		// init effect render target
-		Driver->beginDefaultRenderTarget();
+		defaultRenderTarget = Driver->beginDefaultRenderTarget();
 	}
 	if (forceFullDetail)
 	{
@@ -609,7 +612,7 @@ void renderScene(bool forceFullDetail, bool bloom)
 	{
 		s_ForceFullDetail.restore();
 	}
-	if (bloom && Driver->supportBloomEffect())
+	if (defaultRenderTarget)
 	{
 		// apply bloom effect
 		CBloomEffect::getInstance().applyBloom();
@@ -624,15 +627,22 @@ void renderScene(bool forceFullDetail, bool bloom)
 void updateWaterEnvMap()
 {
 	#ifdef USE_WATER_ENV_MAP
-	if (WaterEnvMapRefCount > 0 || ClientCfg.ForceWaterEnvMap) // water env map needed
+	// The fallback of the water reflections shows the sky. An indoor continent has none: the envmap there is
+	// still the one of the outdoor continent the character came from, and its water keeps the envmap of its
+	// shape. No continent is selected at a position outside all of them.
+	CContinent *continent = ContinentMngr.cur();
+	const bool envMapFallback = ClientCfg.WaterReflectionEnvMapFallback && continent && !continent->Indoor;
+	Scene->setRealtimeWaterReflectionEnvMapFallback(envMapFallback);
+	// water env map needed: by a water shape, forced, or as the fallback of the water reflections
+	if (WaterEnvMapRefCount > 0 || ClientCfg.ForceWaterEnvMap || (ClientCfg.WaterReflections && envMapFallback))
 	{
 		if (!WaterEnvMap)
 		{
-			CSky &sky = ContinentMngr.cur()->CurrentSky;
-			if (sky.getScene())
+			UScene *skyScene = continent ? continent->CurrentSky.getScene() : nullptr;
+			if (skyScene)
 			{
 				nlassert(WaterEnvMapSkyCam.empty());
-				WaterEnvMapSkyCam = sky.getScene()->createCamera(); // deleted in unselect
+				WaterEnvMapSkyCam = skyScene->createCamera(); // deleted in unselect
 				nlassert(WaterEnvMapCanopyCam.empty());
 				WaterEnvMapCanopyCam = SceneRoot->createCamera(); // deleted in unselect
 				// Create water env map if not already created
@@ -645,6 +655,9 @@ void updateWaterEnvMap()
 				}
 			}
 		}
+		// no envmap without a sky scene (no continent, an indoor continent, the old sky)
+		if (!WaterEnvMap)
+			return;
 		WaterEnvMapRdr.CurrDate = SmoothedClientDate;
 		WaterEnvMapRdr.AnimationDate = SmoothedClientDate;
 		if (ClientCfg.R2EDEnabled && R2::getEditor().getFixedLighting())
@@ -654,8 +667,14 @@ void updateWaterEnvMap()
 		WaterEnvMapRdr.CurrFogColor = MainFogState.FogColor;
 		WaterEnvMapRdr.CurrTime = TimeInSec - FirstTimeInSec;
 		WaterEnvMapRdr.CurrWeather = WeatherManager.getWeatherValue();
-		CSky &sky = ContinentMngr.cur()->CurrentSky;
-		WaterEnvMap->setAlpha(ClientCfg.ForceWaterEnvMap ? 128 : 255); // Not useful and does not work under D3D, use alpha map instead on your water shape! // sky.getWaterEnvMapAlpha())
+		// The alpha is the reflectivity where the water cannot calculate it: when the envmap only serves as
+		// the fallback of the water reflections, the one of the reflection textures
+		uint8 envMapAlpha = 255;
+		if (ClientCfg.ForceWaterEnvMap)
+			envMapAlpha = 128;
+		else if (WaterEnvMapRefCount == 0)
+			envMapAlpha = UScene::WaterReflectionAlpha;
+		WaterEnvMap->setAlpha(envMapAlpha); // Not useful and does not work under D3D, use alpha map instead on your water shape! // sky.getWaterEnvMapAlpha())
 		Scene->updateWaterEnvMaps(TimeInSec - FirstTimeInSec);
 	}
 	#endif
@@ -678,8 +697,11 @@ void updateWeather()
 	// Update the weather manager
 	updateWeatherManager(MainCam.getMatrix(), ContinentMngr.cur());
 
-	// compute thunder color
-	ThunderColor.modulateFromui(WeatherManager.getCurrWeatherState().ThunderColor, (uint) (256.f * WeatherManager.getThunderLevel()));
+	// compute thunder color: the flash of a lightning, which the light cycle manager adds to the landscape light groups
+	if (ClientCfg.WeatherLightningFlash)
+		ThunderColor.modulateFromui(WeatherManager.getCurrWeatherState().ThunderColor, (uint) (256.f * WeatherManager.getThunderLevel()));
+	else
+		ThunderColor.set(0, 0, 0, 0);
 
 	// Update the lighting
 	LightCycleManager.setHour(DayNightCycleHour, WeatherManager, ThunderColor);
@@ -1000,6 +1022,7 @@ bool mainLoop()
 	paying_account_already_request = false;
 	game_exit_after_paying_account_request = false;
 	FarTP.setMainLoopEntered();
+	ClientCtrl::setPhase("in_game");
 
 	nlinfo ("Starting main loop...", (uint32)(initCurrent-initLast)/1000, (uint32)(initCurrent-initStart)/1000);
 
@@ -1030,8 +1053,7 @@ bool mainLoop()
 
 	updateLightDesc();
 
-	SetMouseFreeLook ();
-	SetMouseCursor ();
+	ResetMouseCursor();
 	// Set the cursor.
 	ContextCur.context("STAND BY");
 	UserControls.reset();
@@ -1104,6 +1126,8 @@ bool mainLoop()
 	while( !UserEntity->permanentDeath()
 		&& !game_exit )
 	{
+		// in the game: also after a far TP or a return to the character selection that came back into this loop
+		ClientCtrl::setPhase("in_game");
 		// If an action handler execute. NB: MUST BE DONE BEFORE ANY THING ELSE PROFILE CRASH!!!!!!!!!!!!!!!!!
 		testLaunchProfile();
 
@@ -1739,8 +1763,11 @@ bool mainLoop()
 			bool stereoRenderTarget = StereoDisplay->beginRenderTarget();
 			if (!stereoRenderTarget && haveEffects && !defaultRenderTarget && StereoDisplay->wantClear())
 			{
-				Driver->beginDefaultRenderTarget();
-				defaultRenderTarget = true;
+				// No effect render target is made for a window without area (minimized, or resized down to its
+				// title bar): the frame has no effects then, there is no picture to apply them to
+				defaultRenderTarget = Driver->beginDefaultRenderTarget();
+				if (!defaultRenderTarget)
+					haveEffects = false;
 			}
 
 			if (StereoDisplay->wantClear())
@@ -1966,6 +1993,9 @@ bool mainLoop()
 
 			} /* if (StereoDisplay->wantInterface3D()) */
 
+			// a picture of the scene without the interface, for a control tool (--ctrl-listen)
+			ClientCtrl::sceneRendered();
+
 			if (StereoDisplay->wantInterface2D())
 			{
 				// Render in 2D Mode to display 2D Interfaces and 2D texts.
@@ -2117,6 +2147,13 @@ bool mainLoop()
 
 					// If we have started a Far TP sequence and are waiting for onServerQuitOK()
 					// from the EGS, resume the sequence because the EGS is down and won't reply.
+					FarTP.onServerQuitOk();
+				}
+				else if ((connectionState == CNetworkConnection::Disconnect) && (lastConnectionState != CNetworkConnection::Disconnect) && (LoginSM.getCurrentState() == CLoginStateMachine::st_leave_shard))
+				{
+					// The connection was lost during the quit countdown of a Far TP or a character reselect: SERVER_QUIT_OK
+					// will not come, so the sequence goes on, and reconnects or fails as it does on its own
+					nlinfo("The connection was lost while leaving the shard, the Far TP goes on");
 					FarTP.onServerQuitOk();
 				}
 
@@ -2406,6 +2443,7 @@ bool mainLoop()
 				R2::getEditor().updateBeforeSwapBuffer();
 			}
 
+			ClientCtrl::beforeSwap();
 			Driver->swapBuffers();
 
 			if(Profiling)
@@ -2422,6 +2460,13 @@ bool mainLoop()
 			{
 				nlSleep(50);
 				nldebug("lost device");
+			}
+			// Nothing is shown of a window that is minimized or has no area (resized down to its title bar) either,
+			// and the swap may not wait then: the same time is left to other applications. Network, sound and game
+			// logic then run at the rate this leaves, about 20 frames per second
+			else if (isWindowMinimizedOrWithoutArea())
+			{
+				nlSleep(50);
 			}
 		}
 		else
@@ -2604,8 +2649,7 @@ bool mainLoop()
 				T1		= ryzomGetLocalTime();
 				TSend	= ((T1+DTSend)/DTSend)*DTSend;
 
-				SetMouseFreeLook ();
-				SetMouseCursor ();
+				ResetMouseCursor();
 				// Set the cursor.
 				ContextCur.context("STAND BY");
 				UserControls.reset();
@@ -2666,6 +2710,8 @@ bool mainLoop()
 
 	} // end of main loop
 
+	ClientCtrl::setPhase("leaving_game");
+
 	CInterfaceManager *im = CInterfaceManager::getInstance();
 	if (CLuaManager::getInstance().getLuaState())
 	{
@@ -2722,6 +2768,7 @@ bool mainLoop()
 			// Display the background
 			drawLoadingBitmap (0);
 			// Display to screen.
+			ClientCtrl::beforeSwap();
 			Driver->swapBuffers();
 //	} while(ryzomGetLocalTime () < endTime);
 

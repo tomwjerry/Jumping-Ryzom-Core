@@ -40,8 +40,6 @@ CExchangeView::CExchangeView()
 {
 	_InterlocutorView = NULL;
 	_ExchangeSlots.resize(NbExchangeSlots);
-	_PackerTicketCount = 0;
-	_MountTicketCount = 0;
 }
 
 // ****************************************************************************
@@ -67,8 +65,13 @@ void CExchangeView::setInterlocutorView(CExchangeView * interlocutorView)
 // ****************************************************************************
 bool CExchangeView::putItemInExchange(uint32 bagSlot, uint32 exchangeSlot, uint32 quantity)
 {
-	nlassert(bagSlot < getInventory()->getSlotCount());
-	nlassert(exchangeSlot < NbExchangeSlots);
+	// both slots come from the client (EXCHANGE:ADD)
+	if (bagSlot >= getInventory()->getSlotCount() || exchangeSlot >= NbExchangeSlots)
+	{
+		nlwarning("<CExchangeView::putItemInExchange> %s: bag slot %u (count %u) or exchange slot %u (count %u) out of range",
+			getCharacter()->getId().toString().c_str(), bagSlot, getInventory()->getSlotCount(), exchangeSlot, (uint)NbExchangeSlots);
+		return false;
+	}
 
 	CGameItemPtr item = getInventory()->getItem(bagSlot);
 	if (item == NULL)
@@ -91,6 +94,10 @@ bool CExchangeView::putItemInExchange(uint32 bagSlot, uint32 exchangeSlot, uint3
 	if (item->getLockedByOwner())
 		return false;
 
+	// Can't trade an item that is worn or held, it has to be taken off first
+	if (item->getRefInventory() != NULL)
+		return false;
+
 	// You cannot exchange genesis named items
 	if (item->getPhraseId().find("genesis_") == 0)
 	{
@@ -106,31 +113,9 @@ bool CExchangeView::putItemInExchange(uint32 bagSlot, uint32 exchangeSlot, uint3
 		removeItemFromExchange(exchangeSlot);
 	}
 
-	// check the pet animal count of interlocutor
-	if (isPetTicket(form->Type) && _InterlocutorView != NULL)
-	{
-		uint petIndex = getCharacter()->getAnimalByTicket(item);
-		if (petIndex != ~0)
-		{
-			// check that the pet animal is empty
-			if (!getCharacter()->checkPackAnimalEmptyInventory(petIndex))
-			{
-				CCharacter::sendDynamicSystemMessage(getCharacter()->getId(), "PACK_ANIMAL_INVENTORY_MUST_BE_EMPTY");
-				return false;
-			}
-			// check that the pet animal is not mounted
-			if (getCharacter()->getPlayerPets()[petIndex].IsMounted)
-			{
-				CCharacter::sendDynamicSystemMessage(getCharacter()->getId(), "ANIMAL_MOUNTED");
-				return false;
-			}
-		}
-		else
-			nlwarning("Pet animal ticket not found for %s", getCharacter()->getId().toString().c_str());
-
-		// update ticket count
-		(*getPetTicketCount(form->Type))++;
-	}
+	// check that a pet animal can be given to the interlocutor
+	if (isPetTicket(form->Type) && _InterlocutorView != NULL && !canGivePetTicket(item))
+		return false;
 
 	_ExchangeSlots[exchangeSlot].BagSlot = bagSlot;
 	_ExchangeSlots[exchangeSlot].Quantity = quantity;
@@ -176,6 +161,10 @@ bool CExchangeView::putItemInFirstEmptyExchangeSlot(uint32 bagSlot, uint32 quant
 	if (quantity == 0)
 		return false;
 
+	// an item that is worn or held is never given away
+	if (item->getRefInventory() != NULL)
+		return false;
+
 	if (getExchangeItem(exchangeSlot) != NULL)
 	{
 		removeItemFromExchange(exchangeSlot);
@@ -196,7 +185,13 @@ bool CExchangeView::putItemInFirstEmptyExchangeSlot(uint32 bagSlot, uint32 quant
 // ****************************************************************************
 bool CExchangeView::removeItemFromExchange(uint32 exchangeSlot, uint32 quantity)
 {
-	nlassert(exchangeSlot < NbExchangeSlots);
+	// the slot comes from the client (EXCHANGE:REMOVE)
+	if (exchangeSlot >= NbExchangeSlots)
+	{
+		nlwarning("<CExchangeView::removeItemFromExchange> %s: exchange slot %u (count %u) out of range",
+			getCharacter()->getId().toString().c_str(), exchangeSlot, (uint)NbExchangeSlots);
+		return false;
+	}
 
 	if (quantity == 0)
 		return false;
@@ -296,6 +291,36 @@ bool CExchangeView::isEmpty() const
 	for (uint i = 0; i < NbExchangeSlots; i++)
 	{
 		if (_ExchangeSlots[i].BagSlot != INVENTORIES::INVALID_INVENTORY_SLOT)
+			return false;
+	}
+
+	return true;
+}
+
+// ****************************************************************************
+bool CExchangeView::containsItem(const CGameItemPtr &item) const
+{
+	for (uint i = 0; i < NbExchangeSlots; i++)
+	{
+		if (getExchangeItem(i) == item)
+			return true;
+	}
+
+	return false;
+}
+
+// ****************************************************************************
+bool CExchangeView::checkPetTickets()
+{
+	if (_InterlocutorView == NULL)
+		return true;
+
+	for (uint i = 0; i < NbExchangeSlots; i++)
+	{
+		CGameItemPtr item = getExchangeItem(i);
+		if (item == NULL || item->getStaticForm() == NULL || !isPetTicket(item->getStaticForm()->Type))
+			continue;
+		if (!canGivePetTicket(item))
 			return false;
 	}
 
@@ -468,15 +493,43 @@ bool CExchangeView::isPetTicket(ITEM_TYPE::TItemType itemType) const
 }
 
 // ****************************************************************************
-uint32 * CExchangeView::getPetTicketCount(ITEM_TYPE::TItemType itemType)
+bool CExchangeView::canGivePetTicket(const CGameItemPtr &item)
 {
-	if (itemType == ITEM_TYPE::MEKTOUB_PACKER_TICKET)
-		return &_PackerTicketCount;
+	uint petIndex = getCharacter()->getAnimalByTicket(item);
+	if (petIndex == ~0)
+	{
+		nlwarning("Pet animal ticket not found for %s", getCharacter()->getId().toString().c_str());
+		return true;
+	}
 
-	if (itemType == ITEM_TYPE::MEKTOUB_MOUNT_TICKET)
-		return &_MountTicketCount;
+	// check that the pet animal is empty
+	if (!getCharacter()->checkPackAnimalEmptyInventory(petIndex))
+	{
+		CCharacter::sendDynamicSystemMessage(getCharacter()->getId(), "PACK_ANIMAL_INVENTORY_MUST_BE_EMPTY");
+		return false;
+	}
 
-	return NULL;
+	// check that the pet animal is not mounted
+	if (getCharacter()->getPlayerPets()[petIndex].IsMounted)
+	{
+		CCharacter::sendDynamicSystemMessage(getCharacter()->getId(), "ANIMAL_MOUNTED");
+		return false;
+	}
+
+	return true;
+}
+
+// ****************************************************************************
+uint32 CExchangeView::getPetTicketExchanged(ITEM_TYPE::TItemType itemType) const
+{
+	uint32 count = 0;
+	for (uint i = 0; i < NbExchangeSlots; i++)
+	{
+		CGameItemPtr item = getExchangeItem(i);
+		if (item != NULL && item->getStaticForm() != NULL && item->getStaticForm()->Type == itemType)
+			count++;
+	}
+	return count;
 }
 
 /////////////////////////////////////////////////////////////

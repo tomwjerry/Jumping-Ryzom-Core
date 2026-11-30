@@ -78,6 +78,7 @@
 #include "game_share/animal_type.h"
 #include "game_share/bot_chat_types.h"
 #include "game_share/jump_physics.h"
+#include "game_share/chat_group.h"
 // Sound animation
 #include "nel/sound/sound_anim_manager.h"
 #include "nel/sound/sound_animation.h"
@@ -119,6 +120,9 @@ NLMISC::CVectorD	UserEntityInitPos;
 NLMISC::CVector		UserEntityInitFront;
 CUserEntity			*UserEntity = nullptr;
 
+// Whether the user light is on, saved with the interface of the character
+static const char *const s_UserLightDb = "UI:SAVE:PLAYER_LIGHT";
+
 uint32				CharFirstConnectedTime = 0;
 uint32				CharPlayedTime = 0;
 
@@ -152,6 +156,7 @@ CUserEntity::CUserEntity()
 
 	_FrontVelocity		= 0.0f;
 	_LateralVelocity	= 0.0f;
+	_FinalPacsSpeed		= 0.0;
 
 	_SpeedServerAdjust  = 1.0f;
 	
@@ -222,6 +227,15 @@ CUserEntity::~CUserEntity()
 		{
 			ICDBNode::CTextId textId;
 			node->removeObserver(&_InvisibleObs, textId);
+		}
+	}
+
+	{
+		CCDBNodeLeaf *node = NLGUI::CDBManager::getInstance()->getDbProp(s_UserLightDb, false);
+		if (node)
+		{
+			ICDBNode::CTextId textId;
+			node->removeObserver(&m_LightObs, textId);
 		}
 	}
 
@@ -385,6 +399,12 @@ bool CUserEntity::build(const CEntitySheet *sheet)	// virtual
 		}
 	}
 
+	// Add observer on the saved state of the light
+	{
+		ICDBNode::CTextId textId;
+		NLGUI::CDBManager::getInstance()->getDbProp(s_UserLightDb)->addObserver(&m_LightObs, textId);
+	}
+
 	// Add an observer on skill points
 	for(uint i=0;i<EGSPD::CSPType::EndSPType;i++)
 	{
@@ -439,14 +459,11 @@ bool CUserEntity::build(const CEntitySheet *sheet)	// virtual
 
 //-----------------------------------------------
 // eyesHeight :
-// \todo GUIGUI : do it better in mount mode
+// The mount mode of the controls sets the height of the eyes on a mount (mountEyesHeight()).
 //-----------------------------------------------
 float CUserEntity::eyesHeight()
 {
-	if(!_OnMount)
-		return _EyesHeight * _CharacterScalePos;
-	else
-		return _EyesHeight * _CharacterScalePos;
+	return _EyesHeight * _CharacterScalePos;
 }// eyesHeight //
 
 
@@ -497,8 +514,8 @@ void CUserEntity::updateVisualPropertyBehaviour(const NLMISC::TGameCycle &/* gam
 	}
 	CCDBNodeLeaf *targetList0 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_0));
 	CCDBNodeLeaf *targetList1 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_1));
-	CCDBNodeLeaf *targetList2 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_1));
-	CCDBNodeLeaf *targetList3 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_1));
+	CCDBNodeLeaf *targetList2 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_2));
+	CCDBNodeLeaf *targetList3 = dynamic_cast<CCDBNodeLeaf *>(_DBEntry->getNode(CLFECOMMON::PROPERTY_TARGET_LIST_3));
 	if (targetList0 && targetList1 && targetList2 && targetList3)
 	{
 		uint64 vp[4] =
@@ -582,6 +599,9 @@ void CUserEntity::updateVisualPropertyVpa(const NLMISC::TGameCycle &gameCycle, c
 	}
 
 	updateVisualDisplay();
+
+	// The light that was left on is made now that there is a skeleton to carry it
+	updateLight();
 }// updateVisualPropertyVpa //
 
 //-----------------------------------------------
@@ -1030,6 +1050,9 @@ void CUserEntity::jump()
 //-----------------------------------------------
 double CUserEntity::speed() const	// virtual
 {
+	// In internal view the user moves PACS directly and the stage speed is never updated
+	if(UserControls.isInternalView())
+		return _FinalPacsSpeed;
 	return CPlayerCL::speed();
 //	return (double)getVelocity().norm();
 }// speed //
@@ -2168,8 +2191,13 @@ void CUserEntity::pacsFinalizeMove()	// virtual
 	if(_Primitive == nullptr)
 		return;
 
+	// Previous final position (pacsPos() resets it on teleport and position correction)
+	CVectorD lastPacsPos = _FinalPacsPos;
 	// Get the global position
 	_FinalPacsPos = _Primitive->getFinalPosition(dynamicWI);
+	// Horizontal speed of this frame's move
+	if(DT > 0.f)
+		_FinalPacsSpeed = CVectorD(_FinalPacsPos.x - lastPacsPos.x, _FinalPacsPos.y - lastPacsPos.y, 0.0).norm() / DT;
 
 	// Get the global position
 	UGlobalPosition gPos;
@@ -2247,6 +2275,7 @@ void CUserEntity::applyBehaviour(const CBehaviourContext &behaviourContext)	// v
 			animState (MOVE, CAnimationStateSheet::FirstPersonAttack);
 			animIndex (MOVE, CAnimation::UnknownAnim);
 			animOffset(MOVE, 0.0);
+			_SoundId[MOVE] = NLSOUND::CSoundAnimationNoId;
 			_CurrentState = EAM->mState(_CurrentAutomaton, animState(MOVE));
 			if(_CurrentState && _CurrentAnimSet[MOVE])
 			{
@@ -2256,6 +2285,10 @@ void CUserEntity::applyBehaviour(const CBehaviourContext &behaviourContext)	// v
 					animIndex(MOVE, animStatePtr->chooseAnim(_AnimJobSpecialisation, people(), getGender(), 0.0));
 					if(animIndex(MOVE) != CAnimation::UnknownAnim)
 					{
+						// The sound of this animation: without this, the one of the animation set before is played with it
+						const ::CAnimation *anim = animStatePtr->getAnimation(animIndex(MOVE));
+						if(anim)
+							_SoundId[MOVE] = anim->soundId();
 						if(_PlayList)
 						{
 							_PlayList->setAnimation  (MOVE, animId(MOVE));
@@ -2309,7 +2342,9 @@ void CUserEntity::setDead()	// virtual
 	uint kamiFameIndex = CStaticFames::getInstance().getFactionIndex("kami");
 	if (pIM && kamiFameIndex != CStaticFames::INVALID_FACTION_INDEX)
 	{
-		CCDBNodeLeaf *pLeafKamiFame = NLGUI::CDBManager::getInstance()->getDbProp(toString("SERVER:FAME:PLAYER%d:VALUE", kamiFameIndex - 1), false);
+		// the slot of a faction in the database is given by the fame table, as for the fame observers
+		uint kamiFameIndexInDatabase = CStaticFames::getInstance().getDatabaseIndex(kamiFameIndex);
+		CCDBNodeLeaf *pLeafKamiFame = NLGUI::CDBManager::getInstance()->getDbProp(toString("SERVER:FAME:PLAYER%u:VALUE", kamiFameIndexInDatabase), false);
 		if (pLeafKamiFame != nullptr)
 			kamiFame = pLeafKamiFame->getValue8();
 	}
@@ -2319,7 +2354,8 @@ void CUserEntity::setDead()	// virtual
 	uint karavanFameIndex = CStaticFames::getInstance().getFactionIndex("karavan");
 	if (pIM && karavanFameIndex != CStaticFames::INVALID_FACTION_INDEX)
 	{
-		CCDBNodeLeaf *pLeafKaravanFame = NLGUI::CDBManager::getInstance()->getDbProp(toString("SERVER:FAME:PLAYER%d:VALUE", karavanFameIndex - 1), false);
+		uint karavanFameIndexInDatabase = CStaticFames::getInstance().getDatabaseIndex(karavanFameIndex);
+		CCDBNodeLeaf *pLeafKaravanFame = NLGUI::CDBManager::getInstance()->getDbProp(toString("SERVER:FAME:PLAYER%u:VALUE", karavanFameIndexInDatabase), false);
 		if (pLeafKaravanFame != nullptr)
 			karavanFame = pLeafKaravanFame->getValue8();
 	}
@@ -2521,15 +2557,16 @@ void CUserEntity::updateSound(const TTime &time)
 				const ::CAnimation *anim = animStatePtr->getAnimation (animId);
 				if(anim)
 				{
-					// Select the sound ID
-					_SoundId[MOVE] = anim->soundId();
+					// The sound of the walk or run animation, only to find the steps: _SoundId[MOVE] stays
+					// the sound of the animation that is played (CCharacterCL::animEventsProcessing).
+					NLSOUND::TSoundAnimId stepSoundId = anim->soundId();
 
-					if (_SoundId[MOVE] != NLSOUND::CSoundAnimationNoId)
+					if (stepSoundId != NLSOUND::CSoundAnimationNoId)
 					{
 						// retrieve the anim
 						NLSOUND::CSoundAnimManager	*mgr = NLSOUND::CSoundAnimManager::instance();
 
-						string name = mgr->idToName(_SoundId[MOVE]);
+						string name = mgr->idToName(stepSoundId);
 
 						if (!name.empty())
 						{
@@ -3139,6 +3176,7 @@ void CUserEntity::setAFK(bool b, string afkTxt)
 	// custom afk txt
 	ucstring ucstr; // TODO: UTF-8 (serial)
 	ucstr.fromUtf8( afkTxt );
+	ucstr = NLMISC::truncateUtf16(ucstr, CChatGroup::MaxClientTextLength); // what the server accepts
 	CBitMemStream outTxt;
 	static const string msgNameTxt = "STRING:AFK_TXT";
 	if( GenericMsgHeaderMngr.pushNameToStream(msgNameTxt,outTxt) )
@@ -3310,8 +3348,10 @@ void CUserEntity::toggleCamera()
 	if(!UserEntity->forceIndoorFPV())
 	{
 		// Leave the 1st Person Mode -> Enter the 3rd Person View Mode
+		// The kept distance is below the minimum when the first person view was entered by zooming in:
+		// the third person view starts at the minimum then, as when zooming out (CView::increaseCameraDist).
 		if     (UserEntity->viewMode() == CUserEntity::FirstPV)
-			UserEntity->viewMode(CUserEntity::ThirdPV);
+			View.cameraDistance(std::max(ClientCfg.CameraDistance, ClientCfg.CameraDistMin));
 		// Leave the 3rd Person Mode -> Enter the 1st Person View Mode
 		else
 			UserEntity->viewMode(CUserEntity::FirstPV);
@@ -3543,13 +3583,39 @@ void CUserEntity::updateVisualDisplay()
 }// updateVisualDisplay //
 
 //---------------------------------------------------
+// onInstancesLoaded :
+// Body parts whose textures finished loading became the current ones, and are shown.
+//---------------------------------------------------
+void CUserEntity::onInstancesLoaded()	// virtual
+{
+	updateVisualDisplay();
+}// onInstancesLoaded //
+
+//---------------------------------------------------
 // light:
 // Show/Hide the user light.
 //---------------------------------------------------
 void CUserEntity::light()
 {
-	// Create the light
-	if(_Light.empty())
+	CCDBNodeLeaf *node = NLGUI::CDBManager::getInstance()->getDbProp(s_UserLightDb);
+	node->setValueBool(!node->getValueBool());
+	updateLight();
+
+	// said at the key press only: the state is applied again at every change of the equipment
+	if (_LightOn && !_Skeleton.empty() && _NameBoneId == -1)
+		nlwarning("UE:light: there is no Name Bone to stick the light.");
+} // light //
+
+//---------------------------------------------------
+// updateLight:
+// Give the user light its saved state.
+//---------------------------------------------------
+void CUserEntity::updateLight()
+{
+	const bool on = NLGUI::CDBManager::getInstance()->getDbProp(s_UserLightDb)->getValueBool();
+
+	// Create the light when it is on. Before the skeleton is there, it waits for it (updateVisualPropertyVpa).
+	if (on && _Light.empty())
 	{
 		// Check there is a skeleton and a bone to stick the light before to create it.
 		if(!_Skeleton.empty() && _NameBoneId!=-1)
@@ -3578,11 +3644,9 @@ void CUserEntity::light()
 				*/
 			}
 		}
-		else
-			nlwarning("UE:light: there is no skeleton or Name Bone to stick the light.");
 	}
 	// Turn On/Off the Light
-	_LightOn = !_LightOn;
+	_LightOn = on;
 	if(!_Light.empty())
 	{
 		if(_LightOn)
@@ -3590,7 +3654,7 @@ void CUserEntity::light()
 		else
 			_Light.hide();
 	}
-}// light //
+} // updateLight //
 
 //---------------------------------------------------
 // CSpeedFactor::init :
@@ -3868,6 +3932,12 @@ void CUserEntity::load()	// virtual
 void CUserEntity::CInvisibleObserver::update(ICDBNode* node)
 {
 	UserEntity->buildInSceneInterface();
+}
+
+//---------------------------------------------------
+void CUserEntity::CLightObserver::update(ICDBNode * /* node */)
+{
+	UserEntity->updateLight();
 }
 
 //---------------------------------------------------

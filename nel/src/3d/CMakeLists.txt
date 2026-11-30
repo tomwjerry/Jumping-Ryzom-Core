@@ -165,6 +165,8 @@ SOURCE_GROUP(Driver FILES
         ../../include/nel/3d/vertex_program.h
         vertex_program_parse.cpp
         ../../include/nel/3d/vertex_program_parse.h
+        glsl_block_struct_reads.cpp
+        ../../include/nel/3d/glsl_block_struct_reads.h
         pixel_program.cpp
         ../../include/nel/3d/pixel_program.h
         geometry_program.cpp
@@ -649,7 +651,9 @@ SOURCE_GROUP(Util FILES
         matrix_3x4.cpp
         ../../include/nel/3d/matrix_3x4.h
         radix_sort.cpp
-        ../../include/nel/3d/radix_sort.h)
+        ../../include/nel/3d/radix_sort.h
+        skyline_packer.cpp
+        ../../include/nel/3d/skyline_packer.h)
 SOURCE_GROUP(Lighting FILES
         ig_surface_light.cpp
         ../../include/nel/3d/ig_surface_light.h
@@ -759,6 +763,11 @@ IF(WITH_PCH)
   target_precompile_headers(nel3d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/std3d.h)
 ENDIF()
 
+# what a static nel3d needs, for nel-3d.pc
+SET(PC_REQUIRES_PRIVATE "")
+IF(FREETYPE_FOUND)
+  SET(PC_REQUIRES_PRIVATE "freetype2")
+ENDIF()
 NL_GEN_PC(nel-3d.pc)
 
 IF(WITH_INSTALL_LIBRARIES OR NOT WITH_STATIC)

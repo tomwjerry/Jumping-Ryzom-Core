@@ -234,7 +234,7 @@ void CGuild::setMOTD( const std::string& motd, const NLMISC::CEntityId& eId)
 		CCharacter * user = PlayerManager.getChar( eId );
 		if ( member == NULL || user == NULL )
 		{
-			nlwarning("<CGuildMemberModule::setMOTD>%s invalid member id %s",eId.toString().c_str());
+			nlwarning("<CGuild::setMOTD> invalid member id %s",eId.toString().c_str());
 			return;
 		}
 
@@ -723,6 +723,9 @@ void CGuild::removeMission( uint idx, TMissionResult result)
 		_Missions[idx]->clearUsersJournalEntry();
 	}
 
+	// an abandoned mission is removed without a failure, which would take the entity waiting for it out of its queue
+	_Missions[idx]->leaveWaitingQueue();
+
 	CMissionManager::getInstance()->deInstanciateMission(_Missions[idx]);
 	delete _Missions[idx];
 	_Missions.erase(_Missions.begin() + idx) ;
@@ -832,8 +835,17 @@ bool CGuild::processGuildMissionStepEvent(std::list< CMissionEvent*> & eventList
 			}
 		}
 
-		CMissionManager::getInstance()->missionDoneOnce(templ);
-		mission->stopChildren();
+		// The failure actions of the other instances or of the children can remove the mission or fail it: its MissionDone
+		// event is in the list already. It is Normal meanwhile, as in forceSuccess: a failure of a Complete mission is
+		// taken as its end, which would end it again with a second MissionDone.
+		NLMISC::CRefPtr<CMission> missionRef = mission;
+		mission->setProcessingState(CMission::Normal);
+		CMissionManager::getInstance()->missionDoneOnce(templ, mission);
+		if (missionRef != nullptr)
+			mission->stopChildren();
+		if (missionRef == nullptr || mission->getFinished())
+			return true;
+		mission->setProcessingState(CMission::Complete);
 
 		// only remove no list missions, other must be manually removed by user
 		if ( templ->Tags.NoList || mission->isChained() || templ->Tags.AutoRemove )
@@ -1143,7 +1155,16 @@ void	CGuild::takeMoney( CCharacter * user, uint64 money, uint16 session )
 		CCharacter::sendDynamicSystemMessage(user->getEntityRowId(), "CANT_ACCESS_GUILD_INVENTORY");
 		return;
 	}
-	
+
+	// check if user is trial, as for items
+	CPlayer *p = PlayerManager.getPlayer(PlayerManager.getPlayerId(user->getId()));
+	BOMB_IF(p == NULL, "Failed to find player record for character: " << user->getId().toString(), return);
+	if (p->isTrialPlayer())
+	{
+		user->sendDynamicSystemMessage(user->getId(), "EGS_CANT_TAKE_GUILD_MONEY_IS_TRIAL_PLAYER");
+		return;
+	}
+
 	if ( money > _Money )
 	{
 		nlwarning( "takeMoney guild %u user %s : money = %" NL_I64 "u, max = %" NL_I64 "u",_Id,user->getId().toString().c_str(),money,_Money);
@@ -1684,6 +1705,11 @@ uint8 CGuild::getAndSyncItemInfoVersion( uint32 slot, const NLMISC::CEntityId& c
 {
 	uint8 infoVersion = _GuildInventoryView->getItemInfoVersion( slot );
 	CGuildMember* member = EGS_PD_CAST<CGuildMember*>(getMembers( characterId ));
+	if ( member == NULL )
+	{
+		// a guest in the guild room is not a member: nothing to sync for it
+		return infoVersion;
+	}
 	CGuildMemberModule *onlineMember = NULL;
 	if ( member->getReferencingModule( onlineMember ) ) // contains slow dynamic cast :(
 		onlineMember->setLastSentInfoVersion( slot, infoVersion );

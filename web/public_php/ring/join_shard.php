@@ -22,7 +22,7 @@ class JoinShardCb extends CRingSessionManagerWeb
 			if ($FSHostLuaMode)
 			{
 				echo htmlspecialchars($FSHostResultStr, ENT_QUOTES);
-				echo '<p><p><a href="web_start.php">Back to menu</a>';
+				echo '<p><p><a href="'.ringStartPage().'">Back to menu</a>';
 			}
 		}
 		else
@@ -37,7 +37,7 @@ class JoinShardCb extends CRingSessionManagerWeb
 				if ($FSHostLuaMode)
 				{
 					echo htmlspecialchars($FSHostResultStr, ENT_QUOTES);
-					echo '<p><p><a href="web_start.php">Back to menu</a>';
+					echo '<p><p><a href="'.ringStartPage().'">Back to menu</a>';
 				}
 				return;
 			}
@@ -55,6 +55,15 @@ class JoinShardCb extends CRingSessionManagerWeb
 					echo '<br>Teleporting to shard<br>';
 			}
 		}
+	}
+
+	/**
+	 * A join the shard unifier may let skip the mainland disconnection timer comes with a security code, which is
+	 * for the client's own session browser: the web join only needs the rest
+	 */
+	function joinSessionResultExt($userId, $sessionId, $result, $shardAddr, $participantStatus, $securityCheckForFastDisconnection)
+	{
+		$this->joinSessionResult($userId, $sessionId, $result, $shardAddr, $participantStatus);
 	}
 
 	/**

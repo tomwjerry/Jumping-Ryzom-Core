@@ -8,7 +8,19 @@
 	<xsl:param name="filename"/>
 
 	<!-- A special template applyer that is mode aware -->
-	<xsl:template name="myApplyTemplate"><xsl:choose><xsl:when test="$output = 'header'"><xsl:apply-templates mode="header"/></xsl:when><xsl:when test="$output = 'cpp'"><xsl:apply-templates  mode="cpp"/></xsl:when><xsl:when test="$output = 'php'"><xsl:apply-templates mode="php"/></xsl:when></xsl:choose></xsl:template>
+	<xsl:template name="myApplyTemplate">
+		<xsl:choose>
+			<xsl:when test="$output = 'header'">
+				<xsl:apply-templates mode="header"/>
+			</xsl:when>
+			<xsl:when test="$output = 'cpp'">
+				<xsl:apply-templates mode="cpp"/>
+			</xsl:when>
+			<xsl:when test="$output = 'php'">
+				<xsl:apply-templates mode="php"/>
+			</xsl:when>
+		</xsl:choose>
+	</xsl:template>
 
 	<!-- some stupide template to remove unwanted text from output -->
 	<xsl:template match="text()" mode="php"/>
@@ -19,8 +31,7 @@
 	<!-- #####         Root template matcher               ####### -->
 	<!-- ######################################################### -->
 	<xsl:template match="generator">
-<xsl:if test="$output != 'php'">
-// Ryzom - MMORPG Framework &lt;http://dev.ryzom.com/projects/ryzom/&gt;
+<xsl:if test="$output != 'php'">// Ryzom - MMORPG Framework &lt;https://wiki.ryzom.dev/&gt;
 // Copyright (C) 2010  Winch Gate Property Limited
 //
 // This program is free software: you can redistribute it and/or modify
@@ -85,7 +96,7 @@
 -->
 namespace <xsl:value-of select="@name"/>
 {
-	<!-- forward declaration of class -->
+<!-- forward declaration of class -->
 <xsl:for-each select="class">
 	class <xsl:value-of select="@name"/>;
 <xsl:if test="database">
@@ -104,10 +115,10 @@ namespace <xsl:value-of select="@name"/>
 </xsl:for-each>
 <xsl:call-template name="myApplyTemplate"/>
 }
-	</xsl:template>
+</xsl:template>
 
 	<!-- _______________________________________ -->
-	<xsl:template match="namespace" mode="cpp">
+<xsl:template match="namespace" mode="cpp">
 #include "<xsl:value-of select="$filename"/>.h"
 
 namespace <xsl:value-of select="@name"/>
@@ -124,14 +135,14 @@ namespace <xsl:value-of select="@name"/>
 	<!-- ######################################################### -->
 	<xsl:template match="include" mode="header">
 #include "<xsl:value-of select="@file"/>"
-	</xsl:template>
+</xsl:template>
 	<xsl:template match="sys-include" mode="header">
 #include &lt;<xsl:value-of select="@file"/>&gt;
 	</xsl:template>
 
 	<xsl:template match="cpp-include" mode="cpp">
 #include "<xsl:value-of select="@file"/>"
-	</xsl:template>
+</xsl:template>
 
 	<xsl:template match="php-include" mode="php">
 <xsl:text>&lt;?php
@@ -184,19 +195,20 @@ namespace <xsl:value-of select="@name"/>
 </xsl:if>
 		// unused interceptors
 		std::string			fwdBuildModuleManifest() const	{ return std::string(); }
-		void				fwdOnModuleUp(NLNET::IModuleProxy *moduleProxy)  {}
-		void				fwdOnModuleDown(NLNET::IModuleProxy *moduleProxy) {}
-		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy *moduleProxy) {}
+		void				fwdOnModuleUp(NLNET::IModuleProxy * /* moduleProxy */)  {}
+		void				fwdOnModuleDown(NLNET::IModuleProxy * /* moduleProxy */) {}
+		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy * /* moduleProxy */) {}
 
 		// process module message interceptor
 		bool fwdOnProcessModuleMessage(NLNET::IModuleProxy *sender, const NLNET::CMessage &amp;message);
 	private:
 
-		typedef void (<xsl:value-of select="@name"/>Skel::*TMessageHandler)(NLNET::IModuleProxy *sender, const NLNET::CMessage &amp;message);
+		typedef void (<xsl:value-of select="@name"/><xsl:text>Skel::*TMessageHandler)(NLNET::IModuleProxy *sender, const NLNET::CMessage &amp;message);
 		typedef std::map&lt;std::string, TMessageHandler&gt;	TMessageHandlerMap;
 
 		const TMessageHandlerMap &amp;getMessageHandlers() const;
 
+</xsl:text>
 		<xsl:for-each select="method">
 <xsl:choose>
 <xsl:when test="not(return)">
@@ -261,7 +273,7 @@ namespace <xsl:value-of select="@name"/>
 			{
 				_LocalModule = proxy->getLocalModule();
 				nlassert(_LocalModule != NULL);
-				<xsl:value-of select="@name"/>Skel::TInterceptor *interceptor = NULL;
+				<xsl:value-of select="@name"/>Skel::TInterceptor *interceptor = nullptr;
 				interceptor = static_cast &lt; NLNET::CModuleBase* &gt;(_LocalModule.getPtr())->getInterceptor(interceptor);
 				nlassert(interceptor != NULL);
 
@@ -269,7 +281,7 @@ namespace <xsl:value-of select="@name"/>
 				nlassert(_LocalModuleSkel != NULL);
 			}
 			else
-				_LocalModuleSkel = 0;
+				_LocalModuleSkel = nullptr;
 
 		}
 		virtual ~<xsl:value-of select="@name"/>Proxy()
@@ -307,9 +319,7 @@ namespace <xsl:value-of select="@name"/>
 
 			for (; first != last; ++first)
 			{
-				NLNET::IModuleProxy *proxy = *first;
-
-				proxy->sendModuleMessage(sender, message);
+				(*first)->sendModuleMessage(sender, message);
 			}
 
 		}<xsl:text>
@@ -321,7 +331,7 @@ namespace <xsl:value-of select="@name"/>
 <xsl:text>
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &amp;buildMessageFor_</xsl:text><xsl:value-of select="@name"/>(NLNET::CMessage &amp;__message<xsl:call-template name="makeParamList"/>);
-	</xsl:for-each>
+</xsl:for-each>
 
 
 
@@ -337,8 +347,8 @@ namespace <xsl:value-of select="@name"/>
 	/////////////////////////////////////////////////////////////////
 	// WARNING : this is a generated file, don't change it !
 	/////////////////////////////////////////////////////////////////
-	<xsl:variable name="skelName" select="concat(@name, 'Skel')"/>
-	<xsl:variable name="proxyName" select="concat(@name, 'Proxy')"/>
+<xsl:variable name="skelName" select="concat(@name, 'Skel')"/>
+<xsl:variable name="proxyName" select="concat(@name, 'Proxy')"/>
 
 	const <xsl:value-of select="$skelName"/>::TMessageHandlerMap &amp;<xsl:value-of select="$skelName"/>::getMessageHandlers() const
 	{
@@ -348,11 +358,11 @@ namespace <xsl:value-of select="@name"/>
 		if (!init)
 		{
 			std::pair &lt; TMessageHandlerMap::iterator, bool &gt; res;
-			<xsl:for-each select="method">
+<xsl:for-each select="method">
 			res = handlers.insert(std::make_pair(std::string("<xsl:value-of select="@msg"/>"), &amp;<xsl:value-of select="$skelName"/>::<xsl:value-of select="@name"/>_skel));
 			// if this assert, you have a doubly message name in your interface definition !
 			nlassert(res.second);
-			</xsl:for-each>
+</xsl:for-each>
 			init = true;
 		}
 
@@ -375,10 +385,11 @@ namespace <xsl:value-of select="@name"/>
 		return true;
 	}
 
-	<xsl:for-each select="method">
+<xsl:for-each select="method">
 <xsl:choose>
 <xsl:when test="not(return)">
-	void <xsl:value-of select="$skelName"/>::<xsl:value-of select="@name"/>_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &amp;__message)
+	void <xsl:value-of select="$skelName"/>::<xsl:value-of select="@name"/>_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &amp;<xsl:choose>
+	<xsl:when test="not(param)">/* __message */</xsl:when><xsl:otherwise>__message</xsl:otherwise></xsl:choose>)
 	{
 		H_AUTO(<xsl:value-of select="$skelName"/>_<xsl:value-of select="@name"/>_<xsl:value-of select="@msg"/>);
 <xsl:for-each select="param">
@@ -726,7 +737,7 @@ namespace <xsl:value-of select="@name"/>
 			/// Number of enumerated values
 			nb_enum_items = <xsl:value-of select="count(item)"/>
 		};
-		<!-- generate an index table if the enum is 'linear' -->
+<!-- generate an index table if the enum is 'linear' -->
 		<xsl:if test="count(item/@value) = 0 or (count(item/@value) = 1 and item[1]/@value)">
 		/// Index table to convert enum value to linear index table
 		const std::map&lt;TValues, uint32&gt; &amp;getIndexTable() const
@@ -735,16 +746,15 @@ namespace <xsl:value-of select="@name"/>
 			static bool init = false;
 			if (!init)
 			{
-				// fill the index table
-			<xsl:for-each select="item">
-<xsl:text>	indexTable.insert(std::make_pair(</xsl:text><xsl:value-of select="@name"/>, <xsl:value-of select="position()-1"/>));
-			</xsl:for-each>
+				// fill the index table<xsl:for-each select="item"><xsl:text>
+				indexTable.insert(std::make_pair(</xsl:text><xsl:value-of select="@name"/>, <xsl:value-of select="position()-1"/>));</xsl:for-each>
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		</xsl:if>
+</xsl:if>
 
 		static const NLMISC::CStringConversion&lt;TValues&gt; &amp;getConversionTable()
 		{
@@ -755,11 +765,8 @@ namespace <xsl:value-of select="@name"/>
 </xsl:if>			};
 			static NLMISC::CStringConversion&lt;TValues&gt;
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-<xsl:if test="@bitset='true'">			empty_val);
-</xsl:if>
-<xsl:if test="not(@bitset='true')">			invalid_val);
-</xsl:if>
+			/ sizeof(TValues_nl_string_conversion_table[0]),  <xsl:if test="@bitset='true'">empty_val</xsl:if><xsl:if test="not(@bitset='true')">invalid_val</xsl:if>);
+
 			return conversionTable;
 		}
 
@@ -838,7 +845,7 @@ namespace <xsl:value-of select="@name"/>
 			return getConversionTable().isValid(_Value);
 		}
 
-		<!-- generate an index table if the enum is 'linear' -->
+<!-- generate an index table if the enum is 'linear' -->
 		<xsl:if test="count(item/@value) = 0 or (count(item/@value) = 1 and item[1]/@value)">
 		uint32 asIndex()
 		{
@@ -846,14 +853,14 @@ namespace <xsl:value-of select="@name"/>
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		</xsl:if>
+</xsl:if>
 
 		<!-- insert user code if any -->
 		<xsl:if test="header_code">
 <xsl:value-of select="header_code"/>
 		</xsl:if>
 	};
-	</xsl:template>
+</xsl:template>
 
 
 
@@ -863,7 +870,7 @@ namespace <xsl:value-of select="@name"/>
 
 	<xsl:template name="makeProperty">
 		<xsl:param name="property"/>
-		<xsl:text>		</xsl:text>// <xsl:value-of select="$property/@doc"/><xsl:text>
+		<xsl:text>		//</xsl:text><xsl:if test="$property/@doc != ''"><xsl:text> </xsl:text></xsl:if><xsl:value-of select="$property/@doc"/><xsl:text>
 </xsl:text>
 		<xsl:text>		</xsl:text><xsl:value-of select="$property/@type"/><xsl:text>	_</xsl:text><xsl:value-of select="$property/@name"/><xsl:text>;
 </xsl:text>
@@ -872,8 +879,7 @@ namespace <xsl:value-of select="@name"/>
 	<!--/////////////////////////////////////////////////////////-->
 	<xsl:template name="makePropertyAccessor">
 		<xsl:param name="property"/>
-		<xsl:text>		</xsl:text>// <xsl:value-of select="$property/@doc"/><xsl:text>
-</xsl:text>
+		<xsl:text>		//</xsl:text><xsl:if test="$property/@doc != ''"><xsl:text> </xsl:text></xsl:if><xsl:value-of select="$property/@doc"/><xsl:text>&#xa;</xsl:text>
 <xsl:choose>
 	<xsl:when test="$property/@byref = 'true'">
 		<xsl:text>		</xsl:text>const <xsl:value-of select="$property/@type"/> &amp;get<xsl:value-of select="$property/@name"/>() const
@@ -885,19 +891,17 @@ namespace <xsl:value-of select="@name"/>
 	<!-- for non database 'by reference' property, generate a non const get accessor -->
 		<xsl:text>		</xsl:text><xsl:value-of select="$property/@type"/> &amp;get<xsl:value-of select="$property/@name"/>()
 		{
-			return _<xsl:value-of select="$property/@name"/>;
-		}
+			return _<xsl:value-of select="$property/@name"/><xsl:text>;
+		}</xsl:text>
 </xsl:if>
 
 		void set<xsl:value-of select="$property/@name"/>(const <xsl:value-of select="$property/@type"/> &amp;value)
-		{
-<xsl:if test="../database">
+		{<xsl:if test="../database">
 			if (_<xsl:value-of select="$property/@name"/> != value)
 			{
 				if (getPersistentState() != NOPE::os_transient)
 					setPersistentState(NOPE::os_dirty);
 </xsl:if>
-
 				<xsl:variable name="relation" select="parent[@db_col = $property/@db_col]"/>
 				<xsl:if test="$relation">
 					<!-- this property is a child/parent relation, update the parent -->
@@ -907,10 +911,8 @@ namespace <xsl:value-of select="@name"/>
 				if (parent &amp;&amp; getPersistentState() != NOPE::os_transient )
 					parent->remove<xsl:value-of select="$relation/@child_name"/>Child(this);
 				</xsl:if>
-
-				_<xsl:value-of select="$property/@name"/> = value;
-
-				<xsl:if test="$relation">
+				_<xsl:value-of select="$property/@name"/><xsl:text> = value;</xsl:text>
+<xsl:if test="$relation">
 					<!-- this property is a child/parent relation, update the parent -->
 
 				<xsl:value-of select="$relation/@class"/>Ptr parent = <xsl:value-of select="$relation/@class"/>::loadFromCache(_<xsl:value-of select="$property/@name"/>);
@@ -921,7 +923,7 @@ namespace <xsl:value-of select="@name"/>
 			}
 </xsl:if>
 		}
-	</xsl:when>
+</xsl:when>
 	<xsl:otherwise>
 		<xsl:text>		</xsl:text><xsl:value-of select="$property/@type"/> get<xsl:value-of select="$property/@name"/>() const
 		{
@@ -929,21 +931,17 @@ namespace <xsl:value-of select="@name"/>
 		}
 
 		void set<xsl:value-of select="$property/@name"/>(<xsl:value-of select="$property/@type"/> value)
-		{
-<xsl:if test="../database">
+		{<xsl:if test="../database">
 			if (_<xsl:value-of select="$property/@name"/> != value)
 			{
 				if (getPersistentState() != NOPE::os_transient)
-					setPersistentState(NOPE::os_dirty);
-</xsl:if>
-				_<xsl:value-of select="$property/@name"/> = value;
-<xsl:if test="../database">
-			}
-</xsl:if>
+					setPersistentState(NOPE::os_dirty);</xsl:if>
+				_<xsl:value-of select="$property/@name"/> = value;<xsl:if test="../database">
+			}</xsl:if>
 		}
-	</xsl:otherwise>
+</xsl:otherwise>
 </xsl:choose>
-	</xsl:template>
+</xsl:template>
 
 
 	<!--/////////////////////////////////////////////////////////-->
@@ -1199,12 +1197,22 @@ namespace <xsl:value-of select="@name"/>
 	<!-- #####         Class generation (db mapping, serial and message)### -->
 	<!-- ######################################################### -->
 	<!-- #####  Include file #### -->
+	<!-- the delete policy of every child must be one the remove() generator knows, otherwise its cascade is silently left out -->
+	<xsl:template name="checkChildClasses">
+		<xsl:for-each select="child_class[@on-delete and @on-delete != 'cascade' and @on-delete != 'update']">
+			<xsl:message terminate="yes">
+				ERROR : Invalid on-delete value '<xsl:value-of select="@on-delete"/>' for child <xsl:value-of select="@name"/> in class '<xsl:value-of select="../@name"/>', must be 'cascade' or 'update'
+			</xsl:message>
+		</xsl:for-each>
+	</xsl:template>
+
 	<xsl:template match="class" mode="header">
-		<xsl:if test="count(property[@unique_id = 'true' and @db_col]) != 1 and datase">
+		<xsl:if test="count(property[@unique_id = 'true' and @db_col]) != 1 and database">
 			<xsl:message terminate="yes">
 				ERROR : You must have ONE and ONLY one unique_id property in class '_<xsl:value-of select="@name"/>'
 			</xsl:message>
 		</xsl:if>
+		<xsl:call-template name="checkChildClasses"/>
 
 		<xsl:choose>
 			<xsl:when test="database">
@@ -1287,9 +1295,10 @@ namespace <xsl:value-of select="@name"/>
 <xsl:if test="not(database)">
 <xsl:text>
 		// constructor
-		</xsl:text><xsl:value-of select="$className"/>()
-		{
-<xsl:if test="property[@default]">			// Default initialisation
+		</xsl:text><xsl:value-of select="$className"/><xsl:text>()
+		{</xsl:text>
+<xsl:if test="property[@default]">
+			// Default initialisation
 </xsl:if>
 <xsl:for-each select="property[@default]">
 <xsl:text>			</xsl:text>_<xsl:value-of select="@name"/> = <xsl:value-of select="@default"/>;
@@ -1428,17 +1437,16 @@ namespace <xsl:value-of select="@name"/>
 		<xsl:if test="serial or message">
 <xsl:text>
 		void serial(NLMISC::IStream &amp;s)
-		{
-</xsl:text>
+		{</xsl:text>
 	<xsl:for-each select="property">
-<xsl:text>			s.serial</xsl:text><xsl:value-of select="@serial"/>(_<xsl:value-of select="@name"/>)<xsl:text>;
-</xsl:text>
+		<xsl:text>
+			s.serial</xsl:text><xsl:value-of select="@serial"/>(_<xsl:value-of select="@name"/>)<xsl:text>;</xsl:text>
 	</xsl:for-each>
 		}
-		</xsl:if>
+</xsl:if>
 
 	private:
-	<!-- generate private child container modifier -->
+<!-- generate private child container modifier -->
 <xsl:for-each select="child_class[relation = 'one-to-many' and cont='vector']">
 
 		/// add a child in the container
@@ -1542,11 +1550,12 @@ namespace <xsl:value-of select="@name"/>
 		// Set the persistent state of the object and do some house keeping
 		void setPersistentState(NOPE::TObjectState state);
 
-</xsl:if>
+</xsl:if><xsl:text>
 
 	};
 
 
+</xsl:text>
 	</xsl:template>
 
 
@@ -1560,6 +1569,7 @@ namespace <xsl:value-of select="@name"/>
 				ERROR : You must have ONE and ONLY one unique_id property in class '_<xsl:value-of select="@name"/>'
 			</xsl:message>
 		</xsl:if>
+		<xsl:call-template name="checkChildClasses"/>
 
 		<xsl:choose>
 			<xsl:when test="database">
@@ -1753,7 +1763,15 @@ namespace <xsl:value-of select="@name"/>
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
-		std::string qs;
+<xsl:if test="count(child_class[@on-delete = 'cascade' or @on-delete = 'update']) &gt; 0">		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+<xsl:for-each select="child_class[@on-delete = 'cascade' or @on-delete = 'update']">		if (!load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__))
+		{
+			nlwarning("<xsl:value-of select="$className"/>::remove : failed to load the <xsl:value-of select="@name"/> children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+</xsl:for-each><xsl:text>
+</xsl:text></xsl:if>		std::string qs;
 		qs = "DELETE FROM <xsl:value-of select="database/@table"/> ";
 		<xsl:call-template name="makeWhereClause">
 			<xsl:with-param name="uniqueId" select="$uniqueId"/>
@@ -1766,8 +1784,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'cascade' and @cont='vector']">
 				{
 					// cascading deletion for vector child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					const std::vector &lt; <xsl:value-of select="@type"/>Ptr &gt; &amp; childs = get<xsl:value-of select="@name"/>();
 
 					while (!childs.empty())
@@ -1780,8 +1796,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'cascade' and @cont='map']">
 				{
 					// cascading deletion for map child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					const std::map &lt; uint32, <xsl:value-of select="@type"/>Ptr &gt; &amp; childs = get<xsl:value-of select="@name"/>();
 
 					while (!childs.empty())
@@ -1793,8 +1807,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'cascade' and @relation='one-to-one']">
 				{
 					// cascading deletion for single child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					if (get<xsl:value-of select="@name"/>() != NULL)
 						get<xsl:value-of select="@name"/>()->remove(connection);
 				}
@@ -1802,8 +1814,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'update' and @cont='vector']">
 				{
 					// unreference (and update) for vector child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					const std::vector &lt; <xsl:value-of select="@type"/>Ptr &gt; &amp; childs = get<xsl:value-of select="@name"/>();
 
 					for (uint i=0; i &lt; childs.size(); ++i)
@@ -1819,8 +1829,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'update' and @cont='map']">
 				{
 					// unreference (and update) for map child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					const std::map &lt; uint32, <xsl:value-of select="@type"/>Ptr &gt; &amp; childs = get<xsl:value-of select="@name"/>();
 					std::map&lt; uint32, <xsl:value-of select="@type"/>Ptr &gt;::const_iterator first(childs.begin()), last(childs.end());
 
@@ -1837,8 +1845,6 @@ namespace <xsl:value-of select="@name"/>
 <xsl:for-each select="child_class[@on-delete = 'update' and @relation='one-to-one']">
 				{
 					// unreference (and update) for single child <xsl:value-of select="@name"/>
-					nlassert(load<xsl:value-of select="@name"/>(connection, __FILE__, __LINE__));
-
 					<xsl:variable name="type" select="@type"/>
 					<xsl:variable name="child_name" select="@name"/>
 					<xsl:variable name="parent_prop" select="//class[@name = $type]/property[@db_col = //class[@name = $type]/parent[@class = $className]/@db_col]/@name"/>
@@ -2510,14 +2516,14 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 		 *	interface).
 		 */
 <xsl:if test="@extend">
-<xsl:text>		</xsl:text><xsl:value-of select="@name"/>Itf(ICallbackServerAdaptor *replacementAdaptor = NULL)
+<xsl:text>		</xsl:text><xsl:value-of select="@name"/>Itf(ICallbackServerAdaptor *replacementAdaptor = nullptr)
 			:	<xsl:value-of select="@extend"/>Itf(replacementAdaptor)
 		{}
 </xsl:if>
 <xsl:if test="not(@extend)">
-<xsl:text>		</xsl:text><xsl:value-of select="@name"/>Itf(ICallbackServerAdaptor *replacementAdaptor = NULL)
+<xsl:text>		</xsl:text><xsl:value-of select="@name"/>Itf(ICallbackServerAdaptor *replacementAdaptor = nullptr)
 		{
-			if (replacementAdaptor == NULL)
+			if (replacementAdaptor == nullptr)
 			{
 				// use default callback server
 				_CallbackServer = CUniquePtr&lt;ICallbackServerAdaptor&gt;(new CNelCallbackServerAdaptor(this));
@@ -2529,7 +2535,7 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 			}
 		}
 </xsl:if>
-		virtual ~<xsl:value-of select="@name"/>Itf()
+		virtual ~<xsl:value-of select="@name"/>Itf()<xsl:if test="@extend"> NL_OVERRIDE</xsl:if>
 		{
 		}
 
@@ -2552,6 +2558,27 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 			_CallbackServer->setDisconnectionCallback (_cbDisconnection, this);
 
 			_CallbackServer->init(port);
+		}
+
+		/// Open the interface socket on the specified address, whatever the BindAddress of the service is (a port for clients)
+		void openItf(const NLNET::CInetAddress &amp;addr)
+		{
+			NLNET::TCallbackItem *arrayPtr;
+			uint32 arraySize;
+
+<xsl:if test="@extend">
+			// add callback array of the base interface class
+			<xsl:value-of select="@extend"/>Itf::getCallbakArray(arrayPtr, arraySize);
+			_CallbackServer->addCallbackArray(arrayPtr, arraySize);
+</xsl:if>
+
+			getCallbakArray(arrayPtr, arraySize);
+			_CallbackServer->addCallbackArray(arrayPtr, arraySize);
+
+			_CallbackServer->setConnectionCallback (_cbConnection, this);
+			_CallbackServer->setDisconnectionCallback (_cbDisconnection, this);
+
+			_CallbackServer->init(addr);
 		}
 
 		/** Must be called evenly, update the network subclass to receive message
@@ -2598,7 +2625,7 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 
 			<xsl:value-of select="../@name"/>Itf *callback = (<xsl:value-of select="../@name"/>Itf *)adaptor->getContainerClass();
 
-			if (callback  == NULL)
+			if (callback  == nullptr)
 				return;
 <xsl:for-each select="param">
 <xsl:if test="not(@array)">
@@ -2740,14 +2767,14 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 		}
 
 <xsl:if test="@extend">
-<xsl:text>		</xsl:text><xsl:value-of select="@name"/>ClientItf(ICallbackClientAdaptor *adaptorReplacement = NULL)
+<xsl:text>		</xsl:text><xsl:value-of select="@name"/>ClientItf(ICallbackClientAdaptor *adaptorReplacement = nullptr)
 			:	<xsl:value-of select="@extend"/>ClientItf(adaptorReplacement)
 		{}
 </xsl:if>
 <xsl:if test="not(@extend)">
-<xsl:text>		</xsl:text><xsl:value-of select="@name"/>ClientItf(ICallbackClientAdaptor *adaptorReplacement = NULL)
+<xsl:text>		</xsl:text><xsl:value-of select="@name"/>ClientItf(ICallbackClientAdaptor *adaptorReplacement = nullptr)
 		{
-			if (adaptorReplacement == NULL)
+			if (adaptorReplacement == nullptr)
 			{
 				// use the default Nel adaptor
 				_CallbackClient = CUniquePtr&lt;ICallbackClientAdaptor&gt;(new CNelCallbackClientAdaptor(this));
@@ -2760,7 +2787,7 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 		}
 </xsl:if>
 		/// Connect the interface client to the callback server at the specified address and port
-		virtual void connectItf(const NLNET::CInetHost &amp;address)
+		virtual void connectItf(const NLNET::CInetHost &amp;address)<xsl:if test="@extend"> NL_OVERRIDE</xsl:if>
 		{
 			NLNET::TCallbackItem *arrayPtr;
 			uint32 arraySize;
@@ -2787,7 +2814,7 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 		/** Must be called evenly, update the network subclass to receive message
 		 *	and dispatch invokation returns.
 		 */
-		virtual void update()
+		virtual void update()<xsl:if test="@extend"> NL_OVERRIDE</xsl:if>
 		{
 			H_AUTO(<xsl:value-of select="@name"/>_update);
 
@@ -2826,7 +2853,7 @@ ERROR : parent/child relation support only 'map' or 'vector' cont specification 
 
 			<xsl:value-of select="../@name"/>ClientItf *callback = (<xsl:value-of select="../@name"/>ClientItf *)adaptor->getContainerClass();
 
-			if (callback  == NULL)
+			if (callback  == nullptr)
 				return;
 <xsl:for-each select="param">
 

@@ -165,6 +165,7 @@ CScene::CScene(bool bSmallScene) : LightTrav(bSmallScene)
 	_NumRender = 0;
 	_FrameId = 0;
 	_LastRenderFrameId = 0;
+	m_FrameViewFrameId = std::numeric_limits<uint64>::max(); // no frame yet
 
 	_MaxSkeletonsInNotCLodForm= 20;
 
@@ -202,8 +203,12 @@ CScene::CScene(bool bSmallScene) : LightTrav(bSmallScene)
 
 	_WaterEnvMap = nullptr;
 	_ForceWaterEnvMap = false;
+	m_WaterEnvMapUseFrameId = 0;
+	m_WaterEnvMapUpdateFrameId = 0;
+	m_WaterEnvMapShown = false;
 
 	_GlobalSystemTime= 0.0;
+	_DeltaSystemTimeBetweenRender = 0.020;
 
 	_RequestParticlesAnimate = false;
 }
@@ -592,6 +597,11 @@ void	CScene::renderPart(UScene::TRenderPart rp, bool	doHrcPass, bool doTrav, boo
 		RenderTrav.clearWaterModelList();
 		_FirstFlare = nullptr;
 
+		// A scene that is never animated (the canopy scene of the client) has no frames of its
+		// own: every render that is not auxiliary begins one
+		if (_FirstAnimateCall && !isAuxiliaryRender())
+			++_FrameId;
+
 		// Update system time once per real frame
 		if (_FrameId != _LastRenderFrameId)
 		{
@@ -638,6 +648,21 @@ void	CScene::renderPart(UScene::TRenderPart rp, bool	doHrcPass, bool doTrav, boo
 			HrcTrav.traverse();
 		else
 			HrcTrav._MovingObjects.clear();
+
+		// The camera the frame is seen from, taken at the frame's first render that knows it. A
+		// water reflection of this scene knows the camera it mirrors. Another auxiliary render
+		// (a reflection of another scene, an envmap face) sees this scene through a camera of its
+		// own, and the real one is not known here.
+		CCamera *frameCamera = nullptr;
+		if (_WaterReflectionManager.isRenderingReflection())
+			frameCamera = _WaterReflectionManager.getMirroredCamera();
+		else if (!isAuxiliaryRender())
+			frameCamera = CurrentCamera;
+		if (frameCamera && m_FrameViewFrameId != _FrameId)
+		{
+			m_FrameViewFrameId = _FrameId;
+			m_FrameViewMatrix = frameCamera->getWorldMatrix().inverted();
+		}
 
 		// Set Cam World Matrix for all trav that need it
 		ClipTrav.setCamMatrix(CurrentCamera->getWorldMatrix());
@@ -1636,14 +1661,47 @@ void CScene::renderOcclusionTestMeshs()
 
 
 // ***************************************************************************
+bool CScene::isAuxiliaryRender()
+{
+	return CWaterReflectionManager::isAnyRenderingReflection() || CWaterEnvMap::isAnyRendering();
+}
+
+// ***************************************************************************
 void CScene::updateWaterEnvMaps(TGlobalAnimationTime time)
 {
 	IDriver *drv = getDriver();
 	nlassert(drv);
 	if (_WaterEnvMap)
 	{
-		_WaterEnvMap->update(time, *drv);
+		const bool recent = _WaterEnvMap->isRecent(time, *drv);
+		// Water shows the envmap: it used it in the last frame (or in this one, when the scene is
+		// animated after this call)
+		if (m_WaterEnvMapUseFrameId + 1 >= _FrameId)
+		{
+			// Its ticks, or all of it at once when it is older than they keep it
+			if (!recent)
+				_WaterEnvMap->invalidate();
+			_WaterEnvMap->update(time, *drv);
+			m_WaterEnvMapShown = true;
+		}
+		else
+		{
+			// No ticks while no water shows it. Water that comes into view shows it while it is as
+			// recent as the ticks keep it, and its own envmap until it is rendered again otherwise.
+			m_WaterEnvMapShown = recent;
+		}
+		m_WaterEnvMapUpdateFrameId = _FrameId;
 	}
+}
+
+// ***************************************************************************
+CWaterEnvMap *CScene::useWaterEnvMap()
+{
+	m_WaterEnvMapUseFrameId = _FrameId;
+	// As this frame's update left it (or the one before, when the scene was animated after the update)
+	if (_WaterEnvMap && m_WaterEnvMapShown && m_WaterEnvMapUpdateFrameId != 0 && m_WaterEnvMapUpdateFrameId + 1 >= _FrameId)
+		return _WaterEnvMap;
+	return nullptr;
 }
 
 

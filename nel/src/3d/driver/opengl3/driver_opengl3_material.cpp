@@ -32,17 +32,10 @@ namespace NLDRIVERGL3 {
 
 CMaterialDrvInfosGL3::~CMaterialDrvInfosGL3()
 {
+	// In per-buffer mode every slot that was drawn with has a GL buffer
 	CDriverGL3 *drv = static_cast<CDriverGL3 *>(getDriver());
-	for (int i = 0; i < (int)MaterialUBOId.size(); ++i)
-	{
-		if (MaterialUBOId[i])
-		{
-			if (drv->_DriverGLStates.getCurrBoundUniformBufferBase(NL_BUILTIN_MATERIAL_BINDING) == MaterialUBOId[i])
-				drv->_DriverGLStates.forceBindUniformBufferBase(NL_BUILTIN_MATERIAL_BINDING, 0);
-			nglDeleteBuffers(1, &MaterialUBOId[i]);
-			MaterialUBOId[i] = 0;
-		}
-	}
+	for (size_t i = 0; i < MaterialUBOBlock.size(); ++i)
+		drv->releaseUniformBlock(MaterialUBOBlock[i]);
 }
 
 // Water fragment program GLSL source (4 variants via #defines)
@@ -88,8 +81,9 @@ static const char *WaterFPGLSL_Body = "layout(location = 8) smooth in vec4 texCo
                                       "#ifdef USE_CALC_REFLECTIVITY\n"
                                       "  // Calculated reflectivity: blend alpha from the per-vertex\n"
                                       "  // reflectivity base (texCoord2.z) boosted by the reflection's\n"
-                                      "  // gamma-space luma, reproducing the original assets' rule\n"
-                                      "  col.a = mix(texCoord2.z, 1.0, dot(col.rgb, vec3(0.2126, 0.7152, 0.0722)));\n"
+                                      "  // gamma-space luma, squared\n"
+                                      "  float luma = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
+                                      "  col.a = mix(texCoord2.z, 1.0, luma * luma);\n"
                                       "#endif\n"
                                       "#ifdef USE_DIFFUSE\n"
                                       "  col *= texture(sampler3, texCoord3.xy);\n"
@@ -132,8 +126,9 @@ static const char *WaterFPGLSL_UBO_Body = "smooth in vec4 texCoord0;\n"
                                           "#ifdef USE_CALC_REFLECTIVITY\n"
                                           "  // Calculated reflectivity: blend alpha from the per-vertex\n"
                                           "  // reflectivity base (texCoord2.z) boosted by the reflection's\n"
-                                          "  // gamma-space luma, reproducing the original assets' rule\n"
-                                          "  col.a = mix(texCoord2.z, 1.0, dot(col.rgb, vec3(0.2126, 0.7152, 0.0722)));\n"
+                                          "  // gamma-space luma, squared\n"
+                                          "  float luma = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
+                                          "  col.a = mix(texCoord2.z, 1.0, luma * luma);\n"
                                           "#endif\n"
                                           "#ifdef USE_DIFFUSE\n"
                                           "  col *= texture(sampler3, texCoord3.xy);\n"
@@ -831,7 +826,8 @@ sint CDriverGL3::beginLightMapMultiPass()
 	if (matDrv->MaterialUBO.size() < neededSlots)
 	{
 		matDrv->MaterialUBO.resize(neededSlots);
-		matDrv->MaterialUBOId.resize(neededSlots, 0);
+		matDrv->MaterialUBOBlock.resize(neededSlots);
+		matDrv->MaterialUBOWritten.resize(neededSlots);
 		matDrv->MaterialUBOTouched.resize(neededSlots, false);
 	}
 
@@ -995,7 +991,7 @@ void CDriverGL3::setupLightMapPass(uint pass)
 
 			activateTexture(stage, text);
 
-			// If texture not NULL, Change texture env fonction.
+			// If texture not NULL, Change texture env function.
 			//==================================================
 			if (text)
 			{

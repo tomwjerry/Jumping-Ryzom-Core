@@ -47,7 +47,9 @@
 #include "nel/net/admin.h"
 #include "nel/net/service.h"
 
+#ifdef RYZOM_FORGE
 #include "nel/web/http_post_task.h"
+#endif
 
 #include "game_share/scores.h"
 #include "game_share/send_chat.h"
@@ -115,6 +117,7 @@
 #include "server_share/log_item_gen.h"
 #include "server_share/log_character_gen.h"
 #include "server_share/used_continent.h"
+#include "server_share/client_refusal.h"
 
 //
 // Externs
@@ -136,7 +139,9 @@ extern NLMISC::CVariable<uint32> FixedSessionId;
 
 using namespace NLMISC;
 using namespace NLNET;
+#ifdef RYZOM_FORGE
 using namespace NLWEB;
+#endif
 using namespace std;
 
 extern CVariable<string>	BannerPriv;
@@ -586,6 +591,8 @@ static void loadCommandsPrivileges(const string & fileName, bool init)
 	for (uint i = 0; i < nbCommands; i++)
 	{
 		AdminCommands[i].Priv = DefaultPriv;
+		AdminCommands[i].ForwardToservice.clear();
+		AdminCommands[i].Audit = false;
 	}
 
 	// load file content
@@ -1172,7 +1179,7 @@ ENTITY_VARIABLE (FBT, "Focus Beta Tester")
 	}
 }
 
-ENTITY_VARIABLE(Position, "Position of a player (in meter) <eid> <posx>,<posy>[,<posz>][,<season>] | <bot_name> | <player_name> | home | <creature>")
+ENTITY_VARIABLE(Position, "Position of a player (in meter) <eid> <posx>,<posy>[,<posz>][,<season>] | <bot_name> | <player_name> | home | <creature>; append @<cell> to any form to enter that building cell (apartment, guild hall), or give @<cell> alone to change only the cell")
 {
 	H_AUTO(Position);
 
@@ -1193,7 +1200,22 @@ ENTITY_VARIABLE(Position, "Position of a player (in meter) <eid> <posx>,<posy>[,
 	}
 	else
 	{
-		if ( value.find(',') != string::npos )
+		// an optional "@<cell>" suffix on any form selects the building cell (apartment, guild hall) to
+		// teleport into; without it the destination is outdoors (cell 0)
+		string::size_type at = value.find('@');
+		if ( at != string::npos )
+		{
+			fromString(value.substr(at + 1), cell);
+			value = value.substr(0, at);
+		}
+		if ( value.empty() )
+		{
+			// "@<cell>" alone: keep the coordinates, change the cell
+			x = e->getState().X();
+			y = e->getState().Y();
+			z = e->getState().Z();
+		}
+		else if ( value.find(',') != string::npos )
 		{
 			explode (value, string(","), res);
 			if (res.size() >= 2)
@@ -1207,17 +1229,6 @@ ENTITY_VARIABLE(Position, "Position of a player (in meter) <eid> <posx>,<posy>[,
 			{
 				fromString(res[2], z);
 				z *= 1000;
-			}
-		}
-		else if ( value.find('@') != string::npos )
-		{
-			x = e->getState().X();
-			y = e->getState().Y();
-			z = e->getState().Z();
-			explode (value, string("@"), res);
-			if (res.size() == 1)
-			{
-				fromString(res[0], cell);
 			}
 		}
 		else
@@ -1687,69 +1698,117 @@ NLMISC_COMMAND(createNamedItemInBag, "create a named item in bag", "<eId> <item>
 	return true;
 }
 
-NLMISC_COMMAND (createFullArmorSet, "Create and equip player with chosen full armor set","<eid> <race (fyros/matis/zorai/tryker)> <type (light/medium/heavy)> <quality>")
+NLMISC_COMMAND(createFullArmorSet, "Create a full armor set in the bag of a player", "<eid> <race (fyros/matis/zorai/tryker)> <type (light/medium/heavy)> <quality> [<variant (1/2/3)>]")
 {
-	static string armors[]=
-	{
-		"boots",
-		"gloves",
-		"pants",
-		"sleeves",
-		"vest",
-	};
-	static string heavyArmors[]=
-	{
-		"boots",
-		"gloves",
-		"helmet",
-		"pants",
-		"sleeves",
-		"vest",
-	};
+	// The craftable armor sheets are named ic<race>a<type><piece>[_2|_3].sitem, _2 and _3 being the
+	// medium and high quality variants of a piece. The origin and item type of a sheet are the same
+	// for the three variants (and for the caster pants), so the name selects the sheet and the
+	// origin and item type confirm it. Only heavy armor has a helmet.
+	static const char *const s_PieceNames[] = { "boots", "gloves", "pants", "sleeves", "vest", "helmet" };
+	static const char s_PieceLetters[] = { 'b', 'g', 'p', 's', 'v', 'h' };
+	static const ITEM_TYPE::TItemType s_LightPieces[] = { ITEM_TYPE::LIGHT_BOOTS, ITEM_TYPE::LIGHT_GLOVES, ITEM_TYPE::LIGHT_PANTS, ITEM_TYPE::LIGHT_SLEEVES, ITEM_TYPE::LIGHT_VEST };
+	static const ITEM_TYPE::TItemType s_MediumPieces[] = { ITEM_TYPE::MEDIUM_BOOTS, ITEM_TYPE::MEDIUM_GLOVES, ITEM_TYPE::MEDIUM_PANTS, ITEM_TYPE::MEDIUM_SLEEVES, ITEM_TYPE::MEDIUM_VEST };
+	static const ITEM_TYPE::TItemType s_HeavyPieces[] = { ITEM_TYPE::HEAVY_BOOTS, ITEM_TYPE::HEAVY_GLOVES, ITEM_TYPE::HEAVY_PANTS, ITEM_TYPE::HEAVY_SLEEVES, ITEM_TYPE::HEAVY_VEST, ITEM_TYPE::HEAVY_HELMET };
 
-	if (args.size () != 4) return false;
+	if (args.size() != 4 && args.size() != 5) return false;
 	GET_CHARACTER
 
-	const string &race = args[1];
-	const string &type = args[2];
+	const ITEM_ORIGIN::EItemOrigin origin = ITEM_ORIGIN::stringToEnum(args[1]);
+	char raceLetter = 0;
+	switch (origin)
+	{
+	case ITEM_ORIGIN::FYROS: raceLetter = 'f'; break;
+	case ITEM_ORIGIN::MATIS: raceLetter = 'm'; break;
+	case ITEM_ORIGIN::TRYKER: raceLetter = 't'; break;
+	case ITEM_ORIGIN::ZORAI: raceLetter = 'z'; break;
+	default:
+		log.displayNL("Unknown race '%s', expected fyros, matis, tryker or zorai", args[1].c_str());
+		return false;
+	}
+
+	char typeLetter = 0;
+	const ITEM_TYPE::TItemType *pieceTypes = NULL;
+	uint nbPieces = 0;
+	switch (ARMORTYPE::toArmorType(args[2]))
+	{
+	case ARMORTYPE::LIGHT:
+		typeLetter = 'l';
+		pieceTypes = s_LightPieces;
+		nbPieces = sizeof(s_LightPieces) / sizeof(s_LightPieces[0]);
+		break;
+	case ARMORTYPE::MEDIUM:
+		typeLetter = 'm';
+		pieceTypes = s_MediumPieces;
+		nbPieces = sizeof(s_MediumPieces) / sizeof(s_MediumPieces[0]);
+		break;
+	case ARMORTYPE::HEAVY:
+		typeLetter = 'h';
+		pieceTypes = s_HeavyPieces;
+		nbPieces = sizeof(s_HeavyPieces) / sizeof(s_HeavyPieces[0]);
+		break;
+	default:
+		log.displayNL("Unknown armor type '%s', expected light, medium or heavy", args[2].c_str());
+		return false;
+	}
+
 	uint16 quality;
-	NLMISC::fromString(args[3], quality);
-
-	const uint16 min = quality - (quality-1)%5;
-	const string minStr = (min < 10) ? string("0") + toString(min) : toString(min);
-	const uint16 max = min+4;
-	const string maxStr = (max < 10) ? string("0") + toString(max) : toString(max);
-
-	const string endName = string("_") + minStr + string("_") + maxStr + string(".item");
-
-	// create the armor pieces
-	if (type == "heavy")
+	if (!NLMISC::fromString(args[3], quality))
 	{
-		for ( int i = 0 ; i < sizeof(heavyArmors)/sizeof(heavyArmors[0]) ; ++i)
-		{
-			const string sheetName = race + string("_") + type + string("_") + heavyArmors[i] + endName;
-			CSheetId sheetId(sheetName);
+		log.displayNL("Quality '%s' is not a number from 1 to 65535", args[3].c_str());
+		return false;
+	}
+	if (quality < 1)
+	{
+		log.displayNL("Quality must be > 0");
+		return false;
+	}
 
-			if ( !c->createItemInInventory(INVENTORIES::bag, quality, 1, sheetId, eid) )
-			{
-				log.displayNL ("For entity %s Failed to create item %s", eid.toString().c_str(), sheetName.c_str() );
-			}
+	const char *variantSuffix = "";
+	if (args.size() == 5)
+	{
+		if (args[4] == "2")
+			variantSuffix = "_2";
+		else if (args[4] == "3")
+			variantSuffix = "_3";
+		else if (args[4] != "1")
+		{
+			log.displayNL("Unknown variant '%s', expected 1, 2 or 3", args[4].c_str());
+			return false;
 		}
 	}
-	else
-	{
-		for ( int i = 0 ; i < sizeof(armors)/sizeof(armors[0]) ; ++i)
-		{
-			const string sheetName = race + string("_") + type + string("_") + armors[i] + endName;
-			CSheetId sheetId(sheetName);
 
-			if ( !c->createItemInInventory(INVENTORIES::bag, quality, 1, sheetId, eid) )
-			{
-				log.displayNL ("For entity %s Failed to create item %s", eid.toString().c_str(), sheetName.c_str() );
-			}
+	// create the armor pieces, and say which ones could not be created and why
+	uint nbCreated = 0;
+	for (uint i = 0; i < nbPieces; ++i)
+	{
+		const string sheetName = toString("ic%ca%c%c%s.sitem", raceLetter, typeLetter, s_PieceLetters[i], variantSuffix);
+		CSheetId sheetId;
+		const CStaticItem *form = sheetId.buildSheetId(sheetName) ? CSheets::getForm(sheetId) : NULL;
+		if (form == NULL)
+		{
+			log.displayNL("%s not created: there is no item sheet '%s'", s_PieceNames[i], sheetName.c_str());
+			continue;
 		}
+		if (form->Family != ITEMFAMILY::ARMOR || form->Origin != origin || form->Type != pieceTypes[i])
+		{
+			log.displayNL("%s not created: the item sheet '%s' has family %s, origin %s and item type %s, expected %s, %s and %s",
+			    s_PieceNames[i], sheetName.c_str(),
+			    ITEMFAMILY::toString(form->Family).c_str(), ITEM_ORIGIN::enumToString(form->Origin).c_str(), ITEM_TYPE::toString(form->Type).c_str(),
+			    ITEMFAMILY::toString(ITEMFAMILY::ARMOR).c_str(), ITEM_ORIGIN::enumToString(origin).c_str(), ITEM_TYPE::toString(pieceTypes[i]).c_str());
+			continue;
+		}
+		if (!c->createItemInInventory(INVENTORIES::bag, quality, 1, sheetId, eid))
+		{
+			log.displayNL("%s not created: the item '%s' could not be created or does not fit in the bag of the player %s", s_PieceNames[i], sheetName.c_str(), eid.toString().c_str());
+			continue;
+		}
+		++nbCreated;
 	}
-	return true;
+
+	log.displayNL("%u of the %u pieces of the %s %s armor set created at quality %u in the bag of the player %s", nbCreated, nbPieces, args[1].c_str(), args[2].c_str(), (uint)quality, eid.toString().c_str());
+
+	// as createItemInBag: the command failed when nothing was created
+	return nbCreated != 0;
 }
 
 NLMISC_COMMAND (displayInfosOnTarget, "display info on entity target", "<eid>")
@@ -2123,19 +2182,37 @@ NLMISC_COMMAND (learnAllForagePhrases, "Learn all forage phrase, begin at specif
 	return true;
 }
 
-
-/*
 NLMISC_COMMAND (learnAllFaberPlans, "Specified player learns all faber plans", "<eid>")
 {
-	if (args.size () != 1) return false;
+	H_AUTO(learnAllFaberPlans);
+
+	if (args.size() != 1) return false;
 	GET_CHARACTER
 
-	c->learnAllFaberPlans();
-	log.displayNL ("%s learnt all faber plans", eid.toString().c_str());
+	uint nbLearnt = 0, nbKnown = 0;
+	const CAllRolemasterPhrases &phrases = CSheets::getSRolemasterPhrasesMap();
+	for (CAllRolemasterPhrases::const_iterator ip = phrases.begin(); ip != phrases.end(); ++ip)
+	{
+		const CStaticRolemasterPhrase &phrase = (*ip).second;
+		bool hasPlan = false;
+		for (uint i = 0; i < phrase.Bricks.size() && !hasPlan; ++i)
+		{
+			const CStaticBrick *brick = CSheets::getSBrickForm(phrase.Bricks[i]);
+			hasPlan = brick && brick->Family >= BRICK_FAMILIES::BeginFaberMandatory && brick->Family <= BRICK_FAMILIES::EndFaberMandatory;
+		}
+		if (!hasPlan)
+			continue;
+
+		// a plan teaches its bricks, it takes no place among the known phrases
+		if (c->learnPrebuiltPhrase((*ip).first, 0, false, true))
+			++nbLearnt;
+		else
+			++nbKnown;
+	}
+	log.displayNL("%s learnt %u faber plans, %u were known already", eid.toString().c_str(), nbLearnt, nbKnown);
 
 	return true;
 }
-*/
 
 /* Don't use this command, use Money variable instead (same syntax for example  "Money <eid> +10")
 NLMISC_COMMAND(giveMoney, "Give money to a player","<eid> <money>")
@@ -2399,7 +2476,7 @@ NLMISC_COMMAND(setPetAnimalSatiety,"Set the satiety of pet animal (petIndex in 0
 				result += " nameForAnswer not found";
 		}
 
-		log.displayNL( result.c_str() );
+		log.displayNL("%s", result.c_str());
 	}
 
 	return true;
@@ -2437,7 +2514,7 @@ NLMISC_COMMAND(getPetAnimalSatiety,"Get the satiety of pet animal (petIndex in 0
 				result += " nameForAnswer not found";
 		}
 
-		log.displayNL( result.c_str() );
+		log.displayNL("%s", result.c_str());
 	}
 	return true;
 }
@@ -3002,9 +3079,56 @@ NLMISC_DYNVARIABLE (uint32, RyzomDate, "Current ryzom date")
 //
 //
 //
+// Posting a record of each audited admin command to a web page, only with RYZOM_FORGE. Without it the
+// commands are written to the service log, where the ones flagged 'audit' in the privileges file are marked.
+#ifdef RYZOM_FORGE
+
+// One audit record on its way to the audit page: the thread that posts it and its task
+struct CAuditPost
+{
+	NLMISC::IThread *Thread;
+	NLWEB::CHttpPostTask *Task;
+};
+
+// the audit records being posted
+static std::vector<CAuditPost> s_AuditPosts;
+
+// the longest raw command kept in an audit record, in bytes
+static const uint s_AuditMaxRawLength = 512;
+
+// how many audit records may be on their way at once, more are dropped with a warning
+static const uint s_AuditMaxPosts = 16;
+
+// Deletes the threads and tasks of the audit records that have been posted
+static void reapAuditPosts(bool waitForAll)
+{
+	for (uint i = 0; i < s_AuditPosts.size();)
+	{
+		if (waitForAll)
+			s_AuditPosts[i].Thread->wait();
+
+		if (s_AuditPosts[i].Thread->isRunning())
+		{
+			++i;
+			continue;
+		}
+
+		delete s_AuditPosts[i].Thread;
+		delete s_AuditPosts[i].Task;
+		s_AuditPosts[i] = s_AuditPosts.back();
+		s_AuditPosts.pop_back();
+	}
+}
+
+void releaseAdmin()
+{
+	reapAuditPosts(true);
+}
+
 void audit(const CAdminCommand *cmd, const string &rawCommand, const CEntityId &eid, const string &name, const string &targetName)
 {
-	if (cmd == NULL)
+	// only the commands flagged 'audit' in the privileges file
+	if (cmd == NULL || !cmd->Audit)
 		return;
 
 	CConfigFile::CVar *varHost = IService::getInstance()->ConfigFile.getVarPtr("AdminCommandAuditHost");
@@ -3019,11 +3143,109 @@ void audit(const CAdminCommand *cmd, const string &rawCommand, const CEntityId &
 	if (host.empty() || page.empty())
 		return;
 
-	char params[1024];
-	sprintf(params, "action=audit&cmd=%s&raw=%s&name=(%s,%s)&target=%s", cmd->Name.c_str(), rawCommand.c_str(), eid.toString().c_str(), name.c_str(), targetName.c_str());
+	reapAuditPosts(false);
+	if (s_AuditPosts.size() >= s_AuditMaxPosts)
+	{
+		nlwarning("ADMIN: audit of command '%s' by %s dropped, %u records are still being posted to '%s'", cmd->Name.c_str(), eid.toString().c_str(), (uint)s_AuditPosts.size(), host.c_str());
+		return;
+	}
 
-	IThread *thread = IThread::create(new CHttpPostTask(host, page, params));
-	thread->start();
+	// the raw command comes from the client: keep a bounded part, cut between two UTF-8 characters
+	string raw = rawCommand;
+	if (raw.size() > s_AuditMaxRawLength)
+	{
+		string::size_type cut = s_AuditMaxRawLength;
+		while (cut > 0 && ((uint8)raw[cut] & 0xC0) == 0x80)
+			--cut;
+		raw.resize(cut);
+		raw += " [cut]";
+	}
+
+	string params = "action=audit&cmd=" + encodeURIComponent(cmd->Name)
+	    + "&raw=" + encodeURIComponent(raw)
+	    + "&name=" + encodeURIComponent("(" + eid.toString() + "," + name + ")")
+	    + "&target=" + encodeURIComponent(targetName);
+
+	CAuditPost post;
+	post.Task = new NLWEB::CHttpPostTask(host, page, params);
+	post.Thread = IThread::create(post.Task);
+	post.Thread->start();
+	s_AuditPosts.push_back(post);
+}
+
+#endif // RYZOM_FORGE
+
+// Number of commands NLMISC::ICommand::execute() would run for this line, following its parser: a ';' outside
+// quotes separates two commands, '\' escapes the next character and a '"' only opens a quoted argument at the
+// start of a word. A line that parser rejects (missing end quote, trailing backslash) counts as 0.
+// The privilege check of a client admin command only covers its first command, so the client's text must not
+// add a second one.
+static uint countCommandsInLine(const std::string &line)
+{
+	uint nbCommands = 0;
+	bool firstArg = true;
+	string::size_type i = 0;
+	const string::size_type size = line.size();
+	for (;;)
+	{
+		// skip whitespace
+		while (i < size && (line[i] == ' ' || line[i] == '\t' || line[i] == '\n' || line[i] == '\r'))
+			++i;
+		if (i == size)
+			return nbCommands;
+
+		bool emptyArg = true;
+		if (line[i] == '"')
+		{
+			// quoted argument, ';' is not a separator inside
+			for (++i;; ++i)
+			{
+				if (i == size)
+					return 0;
+				if (line[i] == '"')
+				{
+					++i;
+					break;
+				}
+				if (line[i] == '\\' && ++i == size)
+					return 0;
+				emptyArg = false;
+			}
+		}
+		else
+		{
+			// normal word, ends at whitespace or ';'
+			for (;;)
+			{
+				if (line[i] == '\\')
+				{
+					if (++i == size)
+						return 0;
+				}
+				else if (line[i] == ';')
+				{
+					break;
+				}
+				emptyArg = false;
+				++i;
+				if (i == size || line[i] == ' ' || line[i] == '\t' || line[i] == '\n' || line[i] == '\r')
+					break;
+			}
+		}
+
+		if (!emptyArg && firstArg)
+		{
+			++nbCommands;
+			firstArg = false;
+		}
+
+		// separator
+		if (i < size && line[i] == ';')
+		{
+			firstArg = true;
+			++i;
+		}
+	}
 }
 
 // all admin /a /b commands executed by the client go in this callback
@@ -3089,11 +3311,28 @@ void cbClientAdmin (NLNET::CMessage& msgin, const std::string &serviceName, NLNE
 		return;
 	}
 
+	// the arguments must not chain another command, it would run without any privilege check
+	if (countCommandsInLine(cmdName + " " + arg) > 1)
+	{
+		nlwarning("ADMIN: Player %s tried to chain commands in client admin command '%s %s', refused", eid.toString().c_str(), cmdName.c_str(), arg.c_str());
+		chatToPlayer (eid, "Only one command can be executed at a time");
+		return;
+	}
+
 	if (!cmd->ForwardToservice.empty())
 	{
 		// we need to forward the command to another service
 		if (IClientCommandForwader::getInstance())
 		{
+			std::string forwardTargetName = "implicite";
+			if (onTarget)
+				forwardTargetName = NLMISC::toString("(%s,%s)", c->getTarget().toString().c_str(), CEntityIdTranslator::getInstance()->getByEntity(c->getTarget()).toString().c_str());
+			std::string forwardName = CEntityIdTranslator::getInstance()->getByEntity(eid).toString();
+			nlinfo("ADMIN: Player (%s,%s) forwards client admin command '%s %s' to '%s' on target %s%s", eid.toString().c_str(), forwardName.c_str(), cmdName.c_str(), arg.c_str(), cmd->ForwardToservice.c_str(), forwardTargetName.c_str(), cmd->Audit ? " [audit]" : "");
+#ifdef RYZOM_FORGE
+			audit(cmd, cmdName + " " + arg, eid, forwardName, forwardTargetName);
+#endif
+
 			IClientCommandForwader::getInstance()->sendCommand(cmd->ForwardToservice, cmdName, eid, onTarget, onTarget ? c->getTarget() : CEntityId::Unknown, arg);
 		}
 	}
@@ -3151,9 +3390,11 @@ void cbClientAdmin (NLNET::CMessage& msgin, const std::string &serviceName, NLNE
 			strFindReplace(res, "#target", c->getTarget().toString().c_str());
 			strFindReplace(res, "#gtarget", string("#"+c->getTarget().toString()).c_str());
 		}
-		nlinfo ("ADMIN: Player (%s,%s) will execute client admin command '%s' on target %s", eid.toString().c_str(), csName.c_str(), res.c_str(), targetName.c_str());
+		nlinfo ("ADMIN: Player (%s,%s) will execute client admin command '%s' on target %s%s", eid.toString().c_str(), csName.c_str(), res.c_str(), targetName.c_str(), cmd->Audit ? " [audit]" : "");
 
+#ifdef RYZOM_FORGE
 		audit(cmd, res, eid, csName, targetName);
+#endif
 
 		CLightMemDisplayer *CmdDisplayer = new CLightMemDisplayer("CmdDisplayer");
 		CLog *CmdLogger = new CLog( CLog::LOG_NO );
@@ -3235,6 +3476,14 @@ void cbClientAdminOffline (NLNET::CMessage& msgin, const std::string &serviceNam
 		return;
 	}
 
+	// the arguments must not chain another command, it would run without any privilege check
+	if (countCommandsInLine(cmdName + " " + arg) > 1)
+	{
+		nlwarning("ADMIN: Player %s tried to chain commands in client admin command /c '%s %s', refused", eid.toString().c_str(), cmdName.c_str(), arg.c_str());
+		chatToPlayer (eid, "Only one command can be executed at a time");
+		return;
+	}
+
 	// find the character eid
 	CEntityId charEid = CEntityIdTranslator::getInstance()->getByEntity(characterName);
 	if (charEid == CEntityId::Unknown)
@@ -3273,8 +3522,30 @@ void cbClientAdminOffline (NLNET::CMessage& msgin, const std::string &serviceNam
 	NLMISC::ICommand::execute(res, *InfoLog);
 }
 
+// The remote admin commands sent to clients and not answered yet, by request id and character: a client answers only a
+// command it was sent, once. A request can send several commands to a character. An entry older than this is dropped
+// (the admin request itself waits a few seconds).
+struct CPendingRemoteAdmin
+{
+	/// as the client answers them, without the "rc" that marks a remote command
+	std::vector<std::string> Cmds;
+	uint32 Time;
+};
+typedef std::map<std::pair<uint32, CEntityId>, CPendingRemoteAdmin> TPendingRemoteAdmins;
+static TPendingRemoteAdmins s_PendingRemoteAdmins;
+static const uint32 s_PendingRemoteAdminTimeout = 60; // in seconds
+
 void cbRemoteClientCallback (uint32 rid, const std::string &cmd, const std::string &entityNames)
 {
+	const uint32 now = CTime::getSecondsSince1970();
+	for (TPendingRemoteAdmins::iterator it = s_PendingRemoteAdmins.begin(); it != s_PendingRemoteAdmins.end();)
+	{
+		if (now - it->second.Time > s_PendingRemoteAdminTimeout)
+			s_PendingRemoteAdmins.erase(it++);
+		else
+			++it;
+	}
+
 	vector <CEntityId> entities;
 	selectEntities	(entityNames, entities);
 
@@ -3284,6 +3555,11 @@ void cbRemoteClientCallback (uint32 rid, const std::string &cmd, const std::stri
 		if (c != 0)
 		{
 			nlinfo ("ADMIN: I have to send a request for admin to a client : rid %d cmd '%s' eid %s", rid, cmd.c_str(), entities[i].toString().c_str());
+
+			// as impulseRemoteAdmin in the client does
+			CPendingRemoteAdmin &pending = s_PendingRemoteAdmins[std::make_pair(rid, entities[i])];
+			pending.Cmds.push_back((cmd.size() > 2 && toLowerAscii(cmd.substr(0, 2)) == "rc") ? cmd.substr(2) : cmd);
+			pending.Time = now;
 
 			CMessage msgout ("IMPULSION_ID");
 			msgout.serial (entities[i]);
@@ -3316,6 +3592,21 @@ void cbClientRemoteAdmin( NLNET::CMessage& msgin, const std::string &serviceName
 
 	string answer;
 	msgin.serial (answer);
+
+	// The request id alone would let any client answer, or answer again, a command sent to another
+	TPendingRemoteAdmins::iterator itPending = s_PendingRemoteAdmins.find(std::make_pair(rid, eid));
+	std::vector<std::string>::iterator itCmd;
+	if (itPending != s_PendingRemoteAdmins.end())
+		itCmd = std::find(itPending->second.Cmds.begin(), itPending->second.Cmds.end(), cmd);
+	if (itPending == s_PendingRemoteAdmins.end() || itCmd == itPending->second.Cmds.end())
+	{
+		nlwarning("HACK: %s answered command '%s' of remote admin request %u, which was not sent to it or was already answered, refused", eid.toString().c_str(), cmd.c_str(), rid);
+		reportRefusedClientMessage(eid);
+		return;
+	}
+	itPending->second.Cmds.erase(itCmd);
+	if (itPending->second.Cmds.empty())
+		s_PendingRemoteAdmins.erase(itPending);
 
 	vector<string> vara, vala;
 
@@ -3840,15 +4131,19 @@ NLMISC_COMMAND( monitorMissions, "monitor a player missions", "<CSR id><player n
 		return true;
 	}
 
-	// target missions must not be monitored
-	if ( target->getMonitoringCSR() != TDataSetRow::createFromRawIndex( INVALID_DATASET_ROW ) )
+	// target missions must not be monitored (by a CSR that is in game: one that left the game without its destructor,
+	// as a corrupted character does, leaves its row behind)
+	if ( PlayerManager.getChar( target->getMonitoringCSR() ) != NULL )
 	{
 		CCharacter::sendDynamicSystemMessage( c->getEntityRowId() , "CSR_MISSION_MONITORED" );
 		return true;
 	}
+	// a CSR monitors one character at a time
+	CAdminProperties::stopMonitoringMissions( *c );
 	target->setMonitoringCSR( c->getEntityRowId() );
 	c->getAdminProperties().setMissionMonitoredUser( target->getEntityRowId() );
 
+	// the solo missions of the target go into the journal of the CSR too
 	for ( map<TAIAlias, CMission*>::iterator it = target->getMissionsBegin(); it != target->getMissionsEnd(); ++it )
 	{
 		(*it).second->updateUsersJournalEntry();
@@ -3863,12 +4158,7 @@ NLMISC_COMMAND( stopMonitorMissions, "monitor a player missions", "<CSR id>" )
 		return false;
 	GET_CHARACTER;
 
-	CCharacter * target = PlayerManager.getChar( c->getAdminProperties().getMissionMonitoredUser() );
-	c->getAdminProperties().setMissionMonitoredUser( TDataSetRow::createFromRawIndex( INVALID_DATASET_ROW) );
-	if ( target )
-		target->setMonitoringCSR( TDataSetRow::createFromRawIndex( INVALID_DATASET_ROW ) );
-
-	/// todo mission
+	CAdminProperties::stopMonitoringMissions( *c );
 	return true;
 }
 
@@ -3882,7 +4172,8 @@ NLMISC_COMMAND( failMission, "force mission failure", "<CSR id><mission idx>" )
 	uint index;
 	NLMISC::fromString(args[1], index);
 	CMission * mission = c->getAdminProperties().getMission(index);
-	if ( !mission )
+	// a mission that is finished and still in the journal has nothing left to fail
+	if ( !mission || mission->getFinished() )
 	{
 		CCharacter::sendDynamicSystemMessage( c->getEntityRowId(), "CSR_BAD_MISSION" );
 		return true;
@@ -3901,18 +4192,29 @@ NLMISC_COMMAND( progressMission, "force mission progression", "<CSR id><mission 
 	uint index;
 	NLMISC::fromString(args[1], index);
 	CMission * mission = c->getAdminProperties().getMission(index);
-	if ( !mission )
+	if ( !mission || mission->getFinished() )
 	{
 		CCharacter::sendDynamicSystemMessage( c->getEntityRowId(), "CSR_BAD_MISSION" );
 		return true;
 	}
 	CCharacter * user = mission->getMainEntity();
+	if ( !user )
+	{
+		CCharacter::sendDynamicSystemMessage( c->getEntityRowId(), "CSR_BAD_MISSION" );
+		return true;
+	}
 	uint repeat = 1;
 	if ( args.size() == 3 )
 		NLMISC::fromString(args[2], repeat);
+	// The event is for this mission: without its alias, the first mission of the character that has an active step
+	// takes it. A step that ends the mission removes it: the event is then no longer taken.
+	const TAIAlias alias = mission->getTemplateId();
 	CMissionEventDebug event;
 	for ( uint i = 0; i < repeat; i++ )
-		user->processMissionEvent(event);
+	{
+		if ( !user->processMissionEvent(event, alias) )
+			break;
+	}
 	return true;
 }
 
@@ -4179,7 +4481,7 @@ NLMISC_COMMAND (infos, "give info on character (GodMode, Invisible...)", "")
 		str << "NOT_AGGROABLE ";
 	}
 
-	log.displayNL(str.c_str());
+	log.displayNL("%s", str.c_str());
 	return true;
 }
 
@@ -5341,6 +5643,8 @@ NLMISC_COMMAND (webExecCommand, "Execute a web command", "<user id> <web_app_url
 		sint32 x = c->getX();
 		sint32 y = c->getY();
 		sint32 z = c->getZ();
+		// the group spawns at the player, at the player's height, unless x and y place it elsewhere without z
+		bool heightKnown = true;
 		sint32 orientation = 6666; // used to specify a random orientation
 
 		uint32 nbBots;
@@ -5392,19 +5696,29 @@ NLMISC_COMMAND (webExecCommand, "Execute a web command", "<user id> <web_app_url
 				float userX;
 				NLMISC::fromString(command_args[6], userX);
 				x = (sint32)(userX * 1000.0);
+				heightKnown = false;
 			}
 
 			if (command_args[7] != "*") {
 				float userY;
 				NLMISC::fromString(command_args[7], userY);
 				y = (sint32)(userY * 1000.0);
+				heightKnown = false;
 			}
 		}
 
 		if (command_args.size() > 8)
 		{
 			if (command_args[8] != "*") {
-				NLMISC::fromString(command_args[8], z);
+				// in metres, as x and y
+				float userZ;
+				if (!NLMISC::fromString(command_args[8], userZ))
+				{
+					log.displayNL("ERR: z '%s' is not a number of metres", command_args[8].c_str());
+					return false;
+				}
+				z = (sint32)(userZ * 1000.0);
+				heightKnown = true;
 			}
 		}
 
@@ -5450,7 +5764,7 @@ NLMISC_COMMAND (webExecCommand, "Execute a web command", "<user id> <web_app_url
 		CEntityId playerId = c->getId();
 
 		CMessage msgout("EVENT_CREATE_NPC_GROUP");
-		uint32 messageVersion = 1;
+		uint32 messageVersion = 2;
 		msgout.serial(messageVersion);
 		msgout.serial(instanceNumber);
 		msgout.serial(playerId);
@@ -5465,6 +5779,7 @@ NLMISC_COMMAND (webExecCommand, "Execute a web command", "<user id> <web_app_url
 		msgout.serial(botsName);
 		msgout.serial(look);
 		msgout.serial(cell);
+		msgout.serial(heightKnown);
 		CWorldInstances::instance().msgToAIInstance2(instanceNumber, msgout);
 	}
 
@@ -5741,7 +6056,7 @@ NLMISC_COMMAND (webExecCommand, "Execute a web command", "<user id> <web_app_url
 		if (command_args.size () != 3) return false;
 		string arg = command_args[1]+" "+command_args[2];
 		const CAdminCommand * cmd = findAdminCommand("renamePlayer");
-		if (!cmd->ForwardToservice.empty())
+		if (cmd != NULL && !cmd->ForwardToservice.empty())
 		{
 			// we need to forward the command to another service
 			if (IClientCommandForwader::getInstance())
@@ -7657,7 +7972,7 @@ NLMISC_COMMAND(acceptProposalForQueue, "player accept to enter critical part (fo
 
 	uint32 queueId = 0;
 	if (args.size() == 3)
-		NLMISC::fromString(args[1], queueId);
+		NLMISC::fromString(args[2], queueId);
 	else
 	{
 		CCharacter *player = PlayerManager.getChar(eid);
@@ -7679,7 +7994,7 @@ NLMISC_COMMAND(awakePlayerInQueue, "awake player in given queue", "<eid> <queueI
 	uint32 queueId;
 	NLMISC::fromString(args[1], queueId);
 
-	CMissionQueueManager::getInstance()->playerWakesUp( eid, queueId);
+	CMissionQueueManager::getInstance()->playerWakesUpInQueue(eid, queueId);
 
 	return true;
 }
@@ -7932,7 +8247,7 @@ NLMISC_COMMAND(setOrganizationStatus, "set the organization status of a player",
 #endif
 
 //----------------------------------------------------------------------------
-NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <nbBots> <sheet> [<dispersionRadius=10m>] [<spawnBots=true>] [<orientation=random|self|-360..360>] [<name>] [<x>] [<y>] [client_sheet] [inVIllage?inOutpost?inStable?inAtys?]")
+NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <nbBots> <sheet> [<dispersionRadius=10m>] [<spawnBots=true>] [<orientation=random|self|-360..360>] [<name>] [<x>] [<y>] [<z>] [<client_sheet>]; x, y and z in metres, * for the player's")
 {
 	if (args.size () < 3) return false;
 	GET_CHARACTER
@@ -7941,6 +8256,8 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 	sint32 x = c->getX();
 	sint32 y = c->getY();
 	sint32 z = c->getZ();
+	// the group spawns at the player, at the player's height, unless x and y place it elsewhere without z
+	bool heightKnown = true;
 	sint32 orientation = 6666; // used to specify a random orientation
 
 	uint32 nbBots;
@@ -8000,6 +8317,7 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 			float userX;
 			NLMISC::fromString(args[7], userX);
 			x = (sint32)(userX * 1000.0);
+			heightKnown = false;
 		}
 
 		if (args[8] != "*")
@@ -8007,13 +8325,22 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 			float userY;
 			NLMISC::fromString(args[8], userY);
 			y = (sint32)(userY * 1000.0);
+			heightKnown = false;
 		}
 	}
 
 	if (args.size() > 9)
 	{
 		if (args[9] != "*") {
-			NLMISC::fromString(args[9], z);
+			// in metres, as x and y
+			float userZ;
+			if (!NLMISC::fromString(args[9], userZ))
+			{
+				log.displayNL("ERR: z '%s' is not a number of metres", args[9].c_str());
+				return false;
+			}
+			z = (sint32)(userZ * 1000.0);
+			heightKnown = true;
 		}
 	}
 
@@ -8038,7 +8365,7 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 	CEntityId playerId = c->getId();
 
 	CMessage msgout("EVENT_CREATE_NPC_GROUP");
-	uint32 messageVersion = 1;
+	uint32 messageVersion = 2;
 	msgout.serial(messageVersion);
 	msgout.serial(instanceNumber);
 	msgout.serial(playerId);
@@ -8053,6 +8380,7 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 	msgout.serial(botsName);
 	msgout.serial(look);
 	msgout.serial(cell);
+	msgout.serial(heightKnown);
 	CWorldInstances::instance().msgToAIInstance2(instanceNumber, msgout);
 
 	return true;
@@ -8061,7 +8389,7 @@ NLMISC_COMMAND(eventCreateNpcGroup, "create an event npc group", "<player eid> <
 //----------------------------------------------------------------------------
 NLMISC_COMMAND(eventNpcGroupScript, "executes a script on an event npc group", "<bot eid> <script>")
 {
-	if (args.size () < 1) return false;
+	if (args.size() < 2) return false;
 	GET_ENTITY
 
 	uint32 instanceNumber = e->getInstanceNumber();
@@ -8378,6 +8706,9 @@ NLMISC_COMMAND(eventSetItemCustomText, "set an item custom text, which replaces 
 	case -3:
 		log.displayNL("Empty slot %u", slot);
 		break;
+	case -4:
+		log.displayNL("The item in slot %u is held in an inventory whose item infos the character does not keep", slot);
+		break;
 	default:
 		log.displayNL("Unknown error");
 	}
@@ -8395,30 +8726,30 @@ NLMISC_COMMAND(eventResetItemCustomText, "set an item custom text, which replace
 
 	GET_CHARACTER
 	INVENTORIES::TInventory	inventory = INVENTORIES::toInventory(args[1]);
-	if (inventory==INVENTORIES::UNDEFINED)
-	{
-		log.displayNL("'%s' is not a valid inventory name", args[1].c_str());
-		return true;
-	}
 	uint32 slot;
 	NLMISC::fromString(args[2], slot);
-	CInventoryPtr invent = c->getInventory(inventory);
-	if (slot >= invent->getSlotCount())
-	{
-		log.displayNL("Invalid slot %u max = %u", slot, invent->getSlotCount()-1);
-		return true;
-	}
-	if (invent->getItem(slot) == NULL)
-	{
-		log.displayNL("empty slot %u", slot);
-		return true;
-	}
 
-	CGameItemPtr item = invent->getItem(slot);
-	item->setCustomText(std::string());
-	// Following line was commented out by trap, reason unknown
-	c->incSlotVersion(INVENTORIES::bag, slot);
-	log.displayNL("item in slot %u has now its default text displayed", slot);
+	// as eventSetItemCustomText with an empty text, which also checks the inventory and raises the right slot version
+	switch (clientItemWrite(c, inventory, slot, ucstring()))
+	{
+	case 0:
+		log.displayNL("item in slot %u has now its default text displayed", slot);
+		break;
+	case -1:
+		log.displayNL("'%s' is not a valid inventory name", args[1].c_str());
+		break;
+	case -2:
+		log.displayNL("Invalid slot %u", slot);
+		break;
+	case -3:
+		log.displayNL("empty slot %u", slot);
+		break;
+	case -4:
+		log.displayNL("The item in slot %u is held in an inventory whose item infos the character does not keep", slot);
+		break;
+	default:
+		log.displayNL("Unknown error");
+	}
 
 	return true;
 }
@@ -9189,7 +9520,7 @@ NLMISC_COMMAND(characterInventoryDump, "Dump character inventory info", "<eid> <
 
 			++j;
 			if ( ! (j % 3)) {
-				log.displayNL(msg.c_str());	
+				log.displayNL("%s", msg.c_str());	
 				msg = "";
 				j = 0;
 			}
@@ -9199,7 +9530,7 @@ NLMISC_COMMAND(characterInventoryDump, "Dump character inventory info", "<eid> <
 	log.displayNL("Showing slot %d - %d for inventory '%s':", start_slot, end_slot, selected_inv.c_str());
 	if (msg.length() > 0)
 	{
-		log.displayNL(msg.c_str());
+		log.displayNL("%s", msg.c_str());
 	}
 	else {
 		log.displayNL("Nothing to display.");

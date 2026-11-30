@@ -86,8 +86,10 @@ using namespace STRING_MANAGER;
 // /////// //
 // STATICS //
 // /////// //
-static CGroupMap   *LastClickedMap = nullptr;
-static CCtrlButton *LastSelectedLandMark = nullptr;
+// the map whose menu asked for a new landmark; a CRefPtr, so that it nulls itself when the map is deleted under the dialog
+static NLMISC::CRefPtr<CGroupMap> LastClickedMap;
+// the landmark being renamed; a CRefPtr, so that it nulls itself when the button is deleted under the dialog
+static NLMISC::CRefPtr<CCtrlButton> LastSelectedLandMark;
 static bool		   UseUserPositionForLandMark = false;
 static const char  *WIN_LANDMARK_NAME="ui:interface:enter_landmark_name";
 
@@ -160,6 +162,7 @@ static void closeLandMarkNameDialog()
 	CGroupContainer *gc = dynamic_cast<CGroupContainer *>(CWidgetManager::getInstance()->getElementFromId(WIN_LANDMARK_NAME));
 	if (!gc) return;
 	gc->setActive(false);
+	LastSelectedLandMark = nullptr;
 }
 
 //============================================================================================================
@@ -453,6 +456,7 @@ CGroupMap::CGroupMap(const TCtorParam &param)
 	//
 	_MapMode = MapMode_Normal;
 	_RespawnSelected = 0;
+	_RespawnPosReseted = false;
 	_RespawnSelectedBitmap = nullptr;
 	//
 	_WorldToMapDeltaX = 0.f;
@@ -477,6 +481,7 @@ CGroupMap::CGroupMap(const TCtorParam &param)
 	_DeltaPosBeforePan = 0;
 	//
 	_LuaLoadMapEntered = false;
+	m_SearchTargetMap = nullptr;
 }
 
 //============================================================================================================
@@ -809,7 +814,7 @@ bool CGroupMap::parse(xmlNodePtr cur, CInterfaceGroup * parentGroup)
 	}
 	catch(const NLMISC::EFile &e)
 	{
-		nlwarning(e.what());
+		nlwarning("%s", e.what());
 	}
 	return true;
 }
@@ -1115,6 +1120,14 @@ static CSmartPtr<CNamedEntityPositionState> buildMissionPositionState(CInterface
 void CGroupMap::checkCoords()
 {
 	if (!_Active) return;
+	if (m_SearchTargetMap != nullptr)
+	{
+		// the new map opens zoomed out to show all of it, the result with it: no centering
+		SMap *map = m_SearchTargetMap;
+		m_SearchTargetMap = nullptr;
+		setMap(map);
+		showSearchTarget(m_SearchTargetName, m_SearchTargetPos);
+	}
 	updatePlayerPos();
 	if (!_MapTF && !_MapLoadFailure)
 	{
@@ -1255,24 +1268,26 @@ void CGroupMap::checkCoords()
 	}
 	if ((_MapMode == MapMode_Death) || (_MapMode == MapMode_SpawnSquad))
 	{
-		if (_RespawnPosReseted)
+		bool resetSelection = _RespawnPosReseted;
+		_RespawnPosReseted = false;
+		if (!resetSelection)
 		{
-			_RespawnPosReseted = false;
+			_RespawnSelected = getRespawnSelected();
+			// the saved value may not match the current list, a point must always be selected to be able to respawn
+			if (!_RespawnLM.empty() && (_RespawnSelected < 0 || _RespawnSelected >= (sint32)_RespawnLM.size()))
+				resetSelection = true;
+		}
+		if (resetSelection)
+		{
 			// Reset selection
 			_RespawnSelected = 0;
 			if (_MapMode == MapMode_Death)
 				NLGUI::CDBManager::getInstance()->getDbProp("UI:SAVE:RESPAWN_PT")->setValue32(_RespawnSelected);
 			else if (_MapMode == MapMode_SpawnSquad)
 				NLGUI::CDBManager::getInstance()->getDbProp("UI:TEMP:OUTPOST:SQUAD_RESPAWN_PT")->setValue32(_RespawnSelected);
-			if (!_RespawnLM.empty())
-				_RespawnSelectedBitmap->setParentPos(_RespawnLM[_RespawnSelected]);
 		}
-		else
-		{
-			_RespawnSelected = getRespawnSelected();
-			if (!_RespawnLM.empty())
-				_RespawnSelectedBitmap->setParentPos(_RespawnLM[_RespawnSelected]);
-		}
+		if (!_RespawnLM.empty())
+			_RespawnSelectedBitmap->setParentPos(_RespawnLM[_RespawnSelected]);
 	}
 
 	// **** Animal Landmarks
@@ -2064,7 +2079,7 @@ void CGroupMap::loadPlayerPos()
 		}
 		catch(const NLMISC::Exception &e)
 		{
-			nlwarning(e.what());
+			nlwarning("%s", e.what());
 			return;
 		}
 	}
@@ -2122,12 +2137,14 @@ void CGroupMap::loadMap()
 			CLuaIHM::pushReflectableOnStack(*ls, this);
 			if (game.callMethodByNameNoThrow("onLoadMap", numArg, numResult))
 			{
-				if (ls->isString(1))
+				// the result is on top of the stack: index 1 is the first argument of the caller when this
+				// runs inside a call from Lua
+				if (ls->isString(-1))
 				{
-					if (!NLMISC::CPath::lookup(ls->toString(1), false, false).empty())
-						_MapTexture = ls->toString(1);
+					if (!NLMISC::CPath::lookup(ls->toString(-1), false, false).empty())
+						_MapTexture = ls->toString(-1);
 					else
-						nlwarning("Custom map texture not found '%s' for map '%s'", ls->toString(1), _MapTexture.c_str());
+						nlwarning("Custom map texture not found '%s' for map '%s'", ls->toString(-1), _MapTexture.c_str());
 				}
 			}
 		}
@@ -2151,7 +2168,7 @@ void CGroupMap::loadMap()
 		}
 		catch(const NLMISC::Exception &e)
 		{
-			nlwarning(e.what());
+			nlwarning("%s", e.what());
 			return;
 		}
 	}
@@ -2418,8 +2435,7 @@ void CGroupMap::updateMatchedLandmarks()
 		std::vector<std::pair<string,string> > params;
 		params.clear();
 		params.push_back(std::pair<string,string>("id", toString("lm%d", k)));
-		// ctrl base expects utf8 string to start with "u:"
-		params.push_back(std::pair<string,string>("tooltip", "u:" + _MatchedLandmarks[k].Title.toUtf8()));
+		params.push_back(std::pair<string,string>("tooltip", _MatchedLandmarks[k].Title.toUtf8()));
 		params.push_back(std::pair<string,string>("index", toString(k)));
 
 		CInterfaceGroup *g = CWidgetManager::getInstance()->getParser()->createGroupInstance("lm_search_result", pL->getId(), params);
@@ -2456,6 +2472,14 @@ void CGroupMap::removeLandMarks(TLandMarkButtonVect &lm)
 		}
 	}
 	lm.clear();
+}
+
+//============================================================================================================
+void CGroupMap::removeUserLandMarks()
+{
+	// the dialog may be renaming one of the buttons about to be deleted
+	closeLandMarkNameDialog();
+	removeLandMarks(_UserLM);
 }
 
 //============================================================================================================
@@ -2545,7 +2569,7 @@ void CGroupMap::createContinentLandMarks()
 	for (k = 0; k < _ContinentText.size(); ++k)
 		delView(_ContinentText[k]);
 	_ContinentText.clear();
-	removeLandMarks(_UserLM);
+	removeUserLandMarks();
 	for (k = 0; k < _PolyButtons.size(); ++k)
 		delCtrl(_PolyButtons[k]);
 	_PolyButtons.clear();
@@ -2626,7 +2650,7 @@ void CGroupMap::updateUserLandMarks()
 	if (_CurMap == nullptr || _CurMap->Name == "world" || _CurContinent == nullptr) return;
 
 	// Remove all
-	removeLandMarks(_UserLM);
+	removeUserLandMarks();
 
 	// Re create User Landmarks
 	for(k = 0; k < _CurContinent->UserLandMarks.size(); ++k)
@@ -3210,15 +3234,57 @@ void CGroupMap::targetLandmark(CCtrlButton *lm)
 //=========================================================================================================
 void CGroupMap::targetLandmarkResult(uint32 index)
 {
-	if (index > _MatchedLandmarks.size()) return;
+	if (index >= _MatchedLandmarks.size()) return;
 
+	const CVector2f pos = _MatchedLandmarks[index].Pos;
+	const std::string name = _MatchedLandmarks[index].Title.toUtf8();
+
+	// the search covers the whole continent: a result outside the city map shown now would only pan it to a corner,
+	// show the smallest map of the continent that holds it
+	if (_CurMap != nullptr && (pos.x < _MapMinCorner.x || pos.x > _MapMaxCorner.x || pos.y < _MapMinCorner.y || pos.y > _MapMaxCorner.y))
+	{
+		SMap *bestMap = nullptr;
+		float bestArea = std::numeric_limits<float>::max();
+		for (uint i = 0; i < _WorldSheet->Maps.size(); ++i)
+		{
+			SMap &map = _WorldSheet->Maps[i];
+			if (map.ContinentName != _CurMap->ContinentName)
+				continue;
+			float minX = std::min(map.MinX, map.MaxX);
+			float maxX = std::max(map.MinX, map.MaxX);
+			float minY = std::min(map.MinY, map.MaxY);
+			float maxY = std::max(map.MinY, map.MaxY);
+			if (pos.x < minX || pos.x > maxX || pos.y < minY || pos.y > maxY)
+				continue;
+			float area = (maxX - minX) * (maxY - minY);
+			if (area < bestArea)
+			{
+				bestArea = area;
+				bestMap = &map;
+			}
+		}
+		if (bestMap != nullptr)
+		{
+			// not from here: this runs from the click on the result, whose button the new map's results replace
+			m_SearchTargetMap = bestMap;
+			m_SearchTargetPos = pos;
+			m_SearchTargetName = name;
+			return;
+		}
+	}
+
+	centerOnWorldPos(pos);
+	showSearchTarget(name, pos);
+}
+
+//=========================================================================================================
+void CGroupMap::showSearchTarget(const std::string &name, const NLMISC::CVector2f &pos)
+{
 	CCompassTarget ct;
-	ct.Pos = _MatchedLandmarks[index].Pos;
-	ct.Name = _MatchedLandmarks[index].Title.toUtf8();
+	ct.Pos = pos;
+	ct.Name = name;
 	// type sets compass arrow color
 	ct.setType(CCompassTarget::UserLandMark);
-
-	centerOnWorldPos(ct.Pos);
 
 	CInterfaceManager *im = CInterfaceManager::getInstance();
 	CGroupCompas *gc = dynamic_cast<CGroupCompas *>(CWidgetManager::getInstance()->getElementFromId(_CompassId));
@@ -3409,7 +3475,8 @@ void CGroupMap::getLandmarkPosition(const CCtrlButton *lm, NLMISC::CVector2f &wo
 //=========================================================================================================
 void CGroupMap::addRespawnPoints(const CRespawnPointsMsg &rpm)
 {
-	_RespawnPosReseted = false;
+	// A reset stays pending until checkCoords applies it (when the map is shown): the points the EGS adds one by one
+	// after sending the whole list must not cancel it
 	if (rpm.NeedToReset)
 	{
 		_RespawnPosReseted = true;
@@ -3849,7 +3916,8 @@ void createUserLandMark(CCtrlBase * /* pCaller */, const string &/* params */)
 	CInterfaceManager *im = CInterfaceManager::getInstance();
 	// pop the rename dialog
 	LastClickedMap = dynamic_cast<CGroupMap *>(CWidgetManager::getInstance()->getCtrlLaunchingModal());
-	if (LastClickedMap->isInDeathMode()) return;
+	// the handler only makes sense from the menu of a map: there is no map when something else runs it
+	if (!LastClickedMap || LastClickedMap->isInDeathMode()) return;
 	LastSelectedLandMark = nullptr;
 	popupLandMarkNameDialog();
 }
@@ -4062,6 +4130,8 @@ class CAHMapTeleport : public IActionHandler
 	{
 		CInterfaceManager *im = CInterfaceManager::getInstance();
 		CGroupMap   *clickedMap = dynamic_cast<CGroupMap *>(CWidgetManager::getInstance()->getCtrlLaunchingModal());
+		// the handler only makes sense from the menu of a map: there is no map when something else runs it
+		if (!clickedMap) return;
 		closeLandMarkNameDialog();
 		NLMISC::CVector2f pos = clickedMap->getRightClickLastPos();
 		clickedMap->mapToWorld(pos, pos);

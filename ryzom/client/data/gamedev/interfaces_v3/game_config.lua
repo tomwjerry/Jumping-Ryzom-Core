@@ -112,7 +112,7 @@ function game:configHideAll()
 	local	uiList = {
 		'explanation', 'general', 'landscape', 'fx', 'char', 'hud', 'language', 'alpha_colors',
 		'chat_colors', 'entity_colors', 'in_scene_user', 'in_scene_friend', 'in_scene_enemy',
-		'in_scene_chat_messages', 'win_colors', 'win_colors_r2', 'mouse', 'keyb', 'vr', 'sound', 'landmark_colors', 'help'
+		'in_scene_chat_messages', 'win_colors', 'win_colors_r2', 'mouse', 'keyb', 'vr', 'sound', 'network', 'landmark_colors', 'help'
 	};
 
 	for k,v in pairs(uiList) do
@@ -129,7 +129,7 @@ function game:configShowOne(strUIToShow)
 	-- special case : if the display tab was shown, update the aspect ratio if needed
 	local generalGrp = getUI('ui:interface:game_config:content:general');
 	local uiGrp = getUI('ui:interface:game_config:content:' .. strUIToShow);
-	-- Removed the following code to solve RT n°14720
+	-- Removed the following code to solve RT nÂ°14720
 	-- The 'game_config_change_screen_ratio_custom' action handler
 	-- should only be called if the user changed the apect ratio himself
 	-- (else the edit box containing the aspect ratio may not have been initiliazed here)
@@ -147,14 +147,17 @@ function game:configInit()
 	local lang = getClientCfg('LanguageCode');
 	local langNb = 0;
 
+	-- the order of the combo box of game_config.xml and of convertLanguageIntToLanguageCode
 	if (lang == 'de') then
 		langNb = 2;
 	elseif (lang == 'fr') then
 		langNb = 1;
-	elseif (lang == 'ru') then
+	elseif (lang == 'ja') then
 		langNb = 3;
-	elseif (lang == 'es') then
+	elseif (lang == 'ru') then
 		langNb = 4;
+	elseif (lang == 'es') then
+		langNb = 5;
 	end
 
 	-- force observers call

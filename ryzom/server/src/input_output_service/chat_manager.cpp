@@ -49,9 +49,13 @@ void	logChatDirChanged(IVariable &var)
 	//IOS->getChatManager().resetChatLog();
 }
 
+// clang-format off
 CVariable<bool>			VerboseChatManagement("ios","VerboseChatManagement", "Set verbosity for chat management", false, 0, true);
 CVariable<std::string>	LogChatDirectory("ios", "LogChatDirectory", "Log Chat directory (default, unset is SaveFiles service directory", "", 0, true, logChatDirChanged);
 CVariable<bool>			ForceFarChat("ios","ForceFarChat", "Force the use of SU to dispatch chat", false, 0, true);
+CVariable<uint32>		ChatLineBurst("ios", "ChatLineBurst", "Chat lines, tells and custom emotes a player can send at once, before ChatLineInterval applies (0: no limit)", 6, 0, true);
+CVariable<uint32>		ChatLineInterval("ios", "ChatLineInterval", "Time in ms after which a player who used up ChatLineBurst can send one more line (0: no limit)", 1000, 0, true);
+// clang-format on
 
 
 
@@ -330,6 +334,35 @@ void CChatManager::removeGroup( TGroupId gId )
 			else
 				_GroupNames.erase(itGrp->second.GroupName);
 		}
+
+		// The members leave the group with it, as in removeFromGroup. The id can be given to a new group
+		// (team ids are reused): a member that kept it could talk in that one.
+		const CChatGroup &chatGrp = itGrp->second;
+		CChatGroup::TMemberCont::const_iterator itM;
+		for (itM = chatGrp.Members.begin(); itM != chatGrp.Members.end(); ++itM)
+		{
+			TClientInfoCont::iterator itCl = _Clients.find(*itM);
+			if (itCl == _Clients.end())
+			{
+				nlwarning("CChatManager::removeGroup : member %s:%x of the group %s is unknown",
+				    TheDataset.getEntityId(*itM).toString().c_str(),
+				    (*itM).getIndex(),
+				    gId.toString().c_str());
+				continue;
+			}
+
+			CChatClient *client = itCl->second;
+			client->unsubscribeInChatGroup(gId);
+
+			// a member that is already in another group of the same type keeps that one
+			if (chatGrp.Type == CChatGroup::team && client->getTeamChatGroup() == gId)
+				client->setTeamChatGroup(CEntityId::Unknown);
+			else if (chatGrp.Type == CChatGroup::guild && client->getGuildChatGroup() == gId)
+				client->setGuildChatGroup(CEntityId::Unknown);
+			else if (chatGrp.Type == CChatGroup::region && client->getRegionChatGroup() == gId)
+				client->setRegionChatGroup(CEntityId::Unknown);
+		}
+
 		_Groups.erase( itGrp );
 	}
 	else
@@ -479,6 +512,40 @@ CChatGroup& CChatManager::getGroup( const TGroupId& gId )
 } // getGroup //
 
 
+
+//-----------------------------------------------
+//	acceptChatLine
+//
+//-----------------------------------------------
+bool CChatManager::acceptChatLine(const TDataSetRow &sender)
+{
+	if (ChatLineBurst.get() == 0)
+		return true;
+
+	TClientInfoCont::iterator itCl = _Clients.find(sender);
+	if (itCl == _Clients.end())
+		return true; // chat and tell report an unknown sender
+
+	CEntityId eid = TheDataset.getEntityId(sender);
+	CCharacterInfos *ci = IOS->getCharInfos(eid);
+	if (ci != NULL && ci->HavePrivilege)
+		return true;
+
+	switch (itCl->second->takeChatLine(CTime::getLocalTime(), ChatLineBurst.get(), ChatLineInterval.get()))
+	{
+	case CChatClient::ChatLineAccepted:
+		return true;
+	case CChatClient::ChatLineFirstRefused: {
+		nlinfo("IOSCM: %s sends chat lines faster than %u at once and then one each %u ms, refused until it slows down", eid.toString().c_str(), ChatLineBurst.get(), ChatLineInterval.get());
+		uint32 phraseId = STRING_MANAGER::sendStringToClient(sender, "CHAT_TOO_FAST", TVectorParamCheck(), &IosLocalSender);
+		sendChat2Ex(CChatGroup::system, sender, phraseId);
+		return false;
+	}
+	default:
+		nldebug("IOSCM: %s sends chat lines too fast, line refused", eid.toString().c_str());
+		return false;
+	}
+}
 
 //-----------------------------------------------
 //	chat
@@ -777,6 +844,18 @@ void CChatManager::chatInGroup( TGroupId& grpId, const ucstring& ucstr, const TD
 	if( itGrp != _Groups.end() )
 	{
 		CChatGroup &chatGrp = itGrp->second;
+
+		// Only its members talk in a team or guild group. A line of a service comes without a sender
+		// (cf cbSysChat) and is let through.
+		if ((chatGrp.Type == CChatGroup::team || chatGrp.Type == CChatGroup::guild)
+		    && sender.isValid() && chatGrp.Members.find(sender) == chatGrp.Members.end())
+		{
+			nlwarning("<CChatManager::chatInGroup> %s:%x is not a member of the %s group %s, message dropped",
+			    TheDataset.getEntityId(sender).toString().c_str(), sender.getIndex(),
+			    CChatGroup::groupTypeToString(chatGrp.Type).c_str(), grpId.toString().c_str());
+			return;
+		}
+
 		CChatGroup::TMemberCont::const_iterator itM;
 		list<CEntityId>	logDest;
 		for( itM = chatGrp.Members.begin(); itM != chatGrp.Members.end(); ++itM )
@@ -792,6 +871,21 @@ void CChatManager::chatInGroup( TGroupId& grpId, const ucstring& ucstr, const TD
 				{
 					CCharacterInfos *senderChar = IOS->getCharInfos(TheDataset.getEntityId(sender));
 					CCharacterInfos *receiverChar = IOS->getCharInfos(TheDataset.getEntityId(*itM));
+
+					if (senderChar == NULL)
+					{
+						// the speaker is in the universe group but its character info never arrived
+						nlwarning("<CChatManager::chatInGroup> universe sender %s:%x has no character info, message dropped",
+							TheDataset.getEntityId(sender).toString().c_str(), sender.getIndex());
+						return;
+					}
+					if (receiverChar == NULL)
+					{
+						// group membership can arrive before the name registration (cf cbAddToGroup); skip until it does
+						nldebug("<CChatManager::chatInGroup> universe member %s:%x has no character info yet, skipped",
+							TheDataset.getEntityId(*itM).toString().c_str(), (*itM).getIndex());
+						continue;
+					}
 
 					// set GM mode if either speaker of listener is a GM
 					bool isGM= senderChar->HavePrivilege || receiverChar->HavePrivilege;
@@ -1287,6 +1381,10 @@ void CChatManager::sendEmoteTextToAudience(  const TDataSetRow& sender,const std
 			return;
 		}
 
+		// the audience line goes out with an invalid sender (see below), so the receivers' ignore lists
+		// are checked here against the real sender; privileged senders are never ignored
+		CCharacterInfos *senderInfos = IOS->getCharInfos( eid );
+		bool senderHavePrivilege = senderInfos != NULL && senderInfos->HavePrivilege;
 		// set the player chat mode and update its audience
 		CChatGroup::TGroupType oldMode = itCl->second->getChatMode();
 		TChanID	oldChan = itCl->second->getDynChatChan();
@@ -1302,6 +1400,9 @@ void CChatManager::sendEmoteTextToAudience(  const TDataSetRow& sender,const std
 			// ignore users in the excluded vector
 			if ( std::find( excluded.begin(),excluded.end(), (*itA) ) == excluded.end() )
 			{
+				TClientInfoCont::iterator itRecv = _Clients.find( *itA );
+				if( itRecv != _Clients.end() && !senderHavePrivilege && itRecv->second->isInIgnoreList( sender ) )
+					continue;
 				// the phrase
 				uint32 sentId = STRING_MANAGER::sendStringToClient( *itA,phraseId.c_str(),params,&IosLocalSender );
 				// send phrase id with an invalid sender, so that client dont display "toto says : toto bows"
@@ -1916,8 +2017,7 @@ void CChatManager::tell( const TDataSetRow& sender, const string& receiverIn, co
 					if ( _UsersIgnoringTells.find( receiverInfos->EntityId ) != _UsersIgnoringTells.end() )
 					{
 						// send special message to user (same message as if the receiver was offline)
-						SM_STATIC_PARAMS_1( vect, STRING_MANAGER::literal );
-						vect[0].Literal = ucstring( receiver );
+						TVectorParamCheck vect;
 						uint32 phraseId = STRING_MANAGER::sendStringToClient( senderInfos->DataSetIndex, "TELL_PLAYER_UNKNOWN", vect, &IosLocalSender );
 						sendChat2Ex( CChatGroup::tell, senderInfos->DataSetIndex, phraseId );
 						return;
@@ -1985,8 +2085,9 @@ void CChatManager::tell( const TDataSetRow& sender, const string& receiverIn, co
 	}
 	else
 	{
-		// look for named group chat
-		std::map<TStringId, TGroupId>::iterator it(_GroupNames.find(CStringMapper::map(receiver)));
+		// look for named group chat (the name comes from the client: find() does not keep it, map() would forever)
+		TStringId receiverId = CStringMapper::find(receiver);
+		std::map<TStringId, TGroupId>::iterator it(receiverId != CStringMapper::emptyId() ? _GroupNames.find(receiverId) : _GroupNames.end());
 		if (it != _GroupNames.end())
 		{
 			// we found one
@@ -2016,8 +2117,7 @@ void CChatManager::tell( const TDataSetRow& sender, const string& receiverIn, co
 				// ERROR : not in this chat group !!!!!
 				nlwarning("<CChatManager::tell> The receiver %s is unknown, no tell message sent",receiver.c_str());
 
-				SM_STATIC_PARAMS_1( vect, STRING_MANAGER::literal );
-				vect[0].Literal = ucstring( receiver );
+				TVectorParamCheck vect;
 				uint32 phraseId = STRING_MANAGER::sendStringToClient( senderInfos->DataSetIndex, "TELL_PLAYER_UNKNOWN", vect, &IosLocalSender );
 				sendChat2Ex( CChatGroup::tell, senderInfos->DataSetIndex, phraseId );
 			}
@@ -2040,8 +2140,9 @@ void CChatManager::tell( const TDataSetRow& sender, const string& receiverIn, co
 		}
 		else
 		{
-			SM_STATIC_PARAMS_1( vect, STRING_MANAGER::literal );
-			vect[0].Literal = ucstring( receiver );
+			// TELL_PLAYER_UNKNOWN does not repeat the name the client typed: a literal parameter is kept in the
+			// string cache, and its file, for good
+			TVectorParamCheck vect;
 			uint32 phraseId = STRING_MANAGER::sendStringToClient( senderInfos->DataSetIndex, "TELL_PLAYER_UNKNOWN", vect, &IosLocalSender );
 			sendChat2Ex( CChatGroup::tell, senderInfos->DataSetIndex, phraseId );
 		}
@@ -2087,8 +2188,7 @@ void CChatManager::farTell( const NLMISC::CEntityId &senderCharId, const ucstrin
 //					if ( _UsersIgnoringTells.find( receiverInfos->EntityId ) != _UsersIgnoringTells.end() )
 //					{
 //						// send special message to user (same message as if the receiver was offline)
-//						SM_STATIC_PARAMS_1( vect, STRING_MANAGER::literal );
-//						vect[0].Literal = ucstring( receiver );
+//						TVectorParamCheck vect;
 //						uint32 phraseId = STRING_MANAGER::sendStringToClient( senderInfos->DataSetIndex, "TELL_PLAYER_UNKNOWN", vect, &IosLocalSender );
 //						sendChat2Ex( CChatGroup::tell, senderInfos->DataSetIndex, phraseId );
 //						return;

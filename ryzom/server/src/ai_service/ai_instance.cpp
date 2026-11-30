@@ -94,10 +94,8 @@ void CAIInstance::removeZone(string const& zoneName, CNpcZone* zone)
 	zoneList.erase(it);
 }
 
-void CAIInstance::updateZoneTrigger(CBotPlayer* player)
+void CAIInstance::getZoneTriggerManagers(std::list<CMgrNpc *> &zoneTriggerManager)
 {
-	std::list<CMgrNpc*> zoneTriggerManager;
-
 	FOREACH(it, CCont<CManager>, _Managers)
 	{
 		std::string name = it->getName();
@@ -112,6 +110,66 @@ void CAIInstance::updateZoneTrigger(CBotPlayer* player)
 			}
 		}
 	}
+}
+
+void CAIInstance::processZoneTriggerLeave(const std::list<CMgrNpc *> &zoneTriggerManager, const CBotPlayer *player, const std::vector<uint32> &leaveZone)
+{
+	static NLMISC::TStringId s_NbPlayer = CStringMapper::map("NbPlayer");
+
+	FOREACHC(zoneIt, std::vector<uint32>, leaveZone)
+	{
+		FOREACHC(it, std::list<CMgrNpc *>, zoneTriggerManager)
+		{
+			// A zone that is gone (its act was unloaded) has no count left to keep
+			CGroup *grp = (*it)->groups().getChildByAlias(*zoneIt);
+			if (grp)
+			{
+				CGroupNpc *grpNpc = dynamic_cast<CGroupNpc *>(grp);
+				CPersistentStateInstance *sa = grpNpc->getPersistentStateInstance();
+				if (sa)
+				{
+					float count = sa->getLogicVar(s_NbPlayer);
+					if (count < 1.f)
+					{
+						// The player was counted in when it entered, a count that does not hold it is a bookkeeping error
+						nlwarning("Trigger zone '%s' %s of AI instance %u: player %s leaves the zone while its NbPlayer count is %g, the count is set to 0",
+						    grpNpc->getName().c_str(), grpNpc->getAliasString().c_str(), getInstanceNumber(),
+						    player->getEntityId().toString().c_str(), count);
+						count = 0.f;
+					}
+					else
+					{
+						count -= 1.f;
+					}
+					sa->setLogicVar(s_NbPlayer, count);
+				}
+				grpNpc->processStateEvent(grpNpc->getEventContainer().EventPlayerLeaveTriggerZone);
+			}
+		}
+	}
+}
+
+void CAIInstance::removePlayerFromZoneTriggers(CBotPlayer *player)
+{
+	// the player is in no zone anymore
+	std::set<uint32> insideZone;
+	std::vector<uint32> enterZone;
+	std::vector<uint32> leaveZone;
+	player->updateInsideTriggerZones(insideZone, enterZone, leaveZone);
+	if (leaveZone.empty())
+	{
+		return;
+	}
+
+	std::list<CMgrNpc *> zoneTriggerManager;
+	getZoneTriggerManagers(zoneTriggerManager);
+	processZoneTriggerLeave(zoneTriggerManager, player, leaveZone);
+}
+
+void CAIInstance::updateZoneTrigger(CBotPlayer* player)
+{
+	std::list<CMgrNpc*> zoneTriggerManager;
+	getZoneTriggerManagers(zoneTriggerManager);
 	if ( zoneTriggerManager.empty() )
 	{
 		return;
@@ -120,7 +178,14 @@ void CAIInstance::updateZoneTrigger(CBotPlayer* player)
 	uint64 whoSeesMe = CMirrors::whoSeesMe(player->dataSetRow());
 	if (!R2_VISION::isEntityVisibleToPlayers(whoSeesMe))
 	{
-		// The player is invisible, its a Dm / Gm: no zone event must be triggered
+		// The player is invisible, its a Dm / Gm: its moves trigger no zone event. A player who
+		// became invisible inside zones is not there anymore for the scenario, it leaves them;
+		// visible again, its next position update counts it back in
+		std::set<uint32> insideZone;
+		std::vector<uint32> enterZone;
+		std::vector<uint32> leaveZone;
+		player->updateInsideTriggerZones(insideZone, enterZone, leaveZone);
+		processZoneTriggerLeave(zoneTriggerManager, player, leaveZone);
 		return;
 	}
 
@@ -177,24 +242,7 @@ void CAIInstance::updateZoneTrigger(CBotPlayer* player)
 		}
 	}
 
-	FOREACH(zoneIt, std::vector<uint32>, leaveZone)
-	{
-		FOREACH(it, std::list<CMgrNpc*>, zoneTriggerManager)
-		{
-			CGroup* grp = (*it)->groups().getChildByAlias(*zoneIt);
-			if (grp)
-			{
-				CGroupNpc* grpNpc = dynamic_cast<CGroupNpc*>(grp);
-				CPersistentStateInstance* sa = grpNpc->getPersistentStateInstance();
-				if (sa)
-				{
-					sa->setLogicVar(nbPlayer, sa->getLogicVar(nbPlayer) - 1);
-				}
-				grpNpc->processStateEvent(grpNpc->getEventContainer().EventPlayerLeaveTriggerZone);
-			}
-		}
-	}
-
+	processZoneTriggerLeave(zoneTriggerManager, player, leaveZone);
 }
 
 CNpcZone* CAIInstance::getZone(TStringId zoneName)
@@ -205,6 +253,19 @@ CNpcZone* CAIInstance::getZone(TStringId zoneName)
 std::string CAIInstance::getManagerIndexString(CManager const* manager) const
 {
 	return getIndexString()+NLMISC::toString(":m%u", manager->getChildIndex());
+}
+
+void CAIInstance::setRingSession(TSessionId sessionId)
+{
+	if (_RingSession.asInt() != 0 && _RingSession != sessionId)
+	{
+		// The edition session and the animation session of one owner have one instance, and the scenario
+		// of the one is unloaded when the other goes live: the instance is then of the session that
+		// goes live. This is the usual course, and is only noted.
+		nlinfo("RING: AI instance %u goes from the scenario of session %u to the scenario of session %u",
+		    _InstanceNumber, _RingSession.asInt(), sessionId.asInt());
+	}
+	_RingSession = sessionId;
 }
 
 void CAIInstance::initInstance(string const& continentName, uint32 instanceNumber)
@@ -370,6 +431,11 @@ std::string const& CAIInstance::findMissionName(uint32 alias)
 
 void CAIInstance::update()
 {
+	// The scripts of the scenario of a Ring session have a number of operations from one update of
+	// the instance to the next: what they run in this update, and for the messages and the tasks
+	// that come before the next one
+	_RingUpdateBudget.reset();
+
 	// Call the player manager's updates
 	{
 		H_AUTO(PlayerMgrUpdate)
@@ -657,7 +723,18 @@ static float randomAngle()
 	return val;
 }
 
-CGroupNpc* CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const& sheetId, CAIVector const& pos, double dispersionRadius, bool spawnBots, double orientation, const std::string &botsName, const std::string &look)
+// A place of an event bot at pos: on the layer nearest to the height given with the group at center when there is one
+// (the player's, or a z given with the command) and pos is near enough to center for it to tell, else on the layer
+// the vertical pos rule auto takes. atHeight says whether the height chose the layer.
+static bool placeEventBot(bool heightKnown, sint32 height, const CAIVector &center, RYAI_MAP_CRUNCH::CWorldPosition &wp, const CAIVector &pos, bool &atHeight)
+{
+	atHeight = false;
+	if (heightKnown)
+		return CWorldContainer::getWorldMap().setWorldPositionNearestHeight(height, pos.distTo(center), AITYPES::vp_auto, wp, pos, NULL, &atHeight);
+	return CWorldContainer::getWorldMap().setWorldPosition(AITYPES::vp_auto, wp, pos);
+}
+
+CGroupNpc *CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const &sheetId, CAIVector const &pos, double dispersionRadius, bool spawnBots, double orientation, const std::string &botsName, const std::string &look, bool heightKnown, sint32 height)
 {
 	if (!_EventNpcManager)
 		return NULL;
@@ -667,6 +744,15 @@ CGroupNpc* CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const&
 	{
 		nlwarning("invalid sheet while creating event npc group");
 		return NULL;
+	}
+
+	if (heightKnown)
+	{
+		// a z given with the command that no layer at the point is near places the group by the vertical pos rule
+		RYAI_MAP_CRUNCH::CWorldPosition centre;
+		bool atHeight;
+		if (CWorldContainer::getWorldMap().setWorldPositionNearestHeight(height, 0.0, AITYPES::vp_auto, centre, pos, NULL, &atHeight) && !atHeight)
+			nlwarning("eventCreateNpcGroup: no layer at %s is near the height of %.1f m, the bots are placed on the layer of the vertical pos auto", pos.toString().c_str(), height / 1000.0);
 	}
 
 	// Create a group
@@ -684,6 +770,13 @@ CGroupNpc* CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const&
 
 	grp->clrBotsAreNamedFlag();
 
+	// Without dispersion several bots each get their own spot, on a circle around the point just wide enough for
+	// them not to overlap, starting across the facing direction (two bots stand side by side). A spot off the walkable
+	// map falls back to the point.
+	const bool orientationGiven = orientation < (NLMISC::Pi * 2.0) && orientation > (-NLMISC::Pi * 2.0);
+	const double circleStart = orientationGiven ? orientation + NLMISC::Pi / 2.0 : 0.0;
+	const double circleRadius = nbBots > 1 ? (2.0 * sheet->Scale() * sheet->Radius() + 0.5) / (2.0 * sin(NLMISC::Pi / nbBots)) : 0.0;
+
 	{
 		// build unnamed bot
 		for	(uint i=0; i<nbBots; ++i)
@@ -698,35 +791,59 @@ CGroupNpc* CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const&
 			bot->equipmentInit();
 			bot->initEnergy(/*groupEnergyCoef()*/0);
 			CAIVector rpos(pos);
+			// the height of the bot's own spot: the group's at the point, that of the layer the group's height chose
+			// at a spot near it, none where the vertical pos rule chose
+			bool hasStartHeight = heightKnown;
+			sint32 startHeight = height;
+			RYAI_MAP_CRUNCH::CWorldPosition wp;
+			bool atHeight = false;
 			if (dispersionRadius == 0)
 			{
 				nlinfo("Stucked !");
 				bot->setStuck(true);
+				if (nbBots > 1)
+				{
+					const double a = circleStart + 2.0 * NLMISC::Pi * i / nbBots;
+					rpos += CAIVector(cos(a) * circleRadius, sin(a) * circleRadius);
+					if (placeEventBot(heightKnown, height, pos, wp, rpos, atHeight))
+					{
+						hasStartHeight = atHeight;
+						startHeight = atHeight ? RYAI_MAP_CRUNCH::CWorldMap::getLayerHeight(wp) : 0;
+					}
+					else
+						rpos = pos;
+				}
 			}
 			// Spawn all randomly except if only 1 bot
-			if (nbBots > 1)
+			else if (nbBots > 1)
 			{
-				RYAI_MAP_CRUNCH::CWorldMap const& worldMap = CWorldContainer::getWorldMap();
-				RYAI_MAP_CRUNCH::CWorldPosition	wp;
 				uint32 maxTries = 100;
+				bool placed;
 				do
 				{
 					rpos = pos;
 					rpos += randomPos(dispersionRadius);
 					--maxTries;
+					placed = placeEventBot(heightKnown, height, pos, wp, rpos, atHeight);
+				} while (!placed && maxTries > 0);
+				if (placed)
+				{
+					hasStartHeight = atHeight;
+					startHeight = atHeight ? RYAI_MAP_CRUNCH::CWorldMap::getLayerHeight(wp) : 0;
 				}
-				while (!worldMap.setWorldPosition(AITYPES::vp_auto, wp, rpos) && maxTries>0);
-				if (maxTries<=0)
+				else
 					rpos = pos;
 			}
 
 			float angle = 0.f;
-			if (orientation < (NLMISC::Pi * 2.0) && orientation > (-NLMISC::Pi * 2.0))
+			if (orientationGiven)
 				angle = (float)orientation;
 			else
 				angle = randomAngle();
 
 			bot->setStartPos(rpos.x().asDouble(),rpos.y().asDouble(), angle, AITYPES::vp_auto);
+			if (hasStartHeight)
+				bot->setStartHeight(startHeight);
 		}
 	}
 
@@ -740,9 +857,19 @@ CGroupNpc* CAIInstance::eventCreateNpcGroup(uint nbBots, NLMISC::CSheetId const&
 		return NULL;
 	}
 
-	NLMISC::CSmartPtr<CNpcZonePlaceNoPrim> destZone = NLMISC::CSmartPtr<CNpcZonePlaceNoPrim>(new CNpcZonePlaceNoPrim());
-	destZone->setPosAndRadius(AITYPES::vp_auto, CAIPos(pos, 0, 0), (uint32)(dispersionRadius*1000.));
-	spawnGroup->movingProfile().setAIProfile(new CGrpProfileWanderNoPrim(spawnGroup, destZone));
+	if (dispersionRadius == 0)
+	{
+		// the bots stand on their spots (wandering in a zone of radius 0 sent them all back to its centre)
+		spawnGroup->movingProfile().setAIProfile(new CGrpProfileIdle(spawnGroup));
+	}
+	else
+	{
+		NLMISC::CSmartPtr<CNpcZonePlaceNoPrim> destZone = NLMISC::CSmartPtr<CNpcZonePlaceNoPrim>(new CNpcZonePlaceNoPrim());
+		if (heightKnown)
+			destZone->setHeight(height);
+		destZone->setPosAndRadius(AITYPES::vp_auto, CAIPos(pos, 0, 0), (uint32)(dispersionRadius*1000.));
+		spawnGroup->movingProfile().setAIProfile(new CGrpProfileWanderNoPrim(spawnGroup, destZone));
+	}
 
 	if (spawnBots)
 		grp->getSpawnObj()->spawnBots();
@@ -873,7 +1000,7 @@ void cbEventCreateNpcGroup( NLNET::CMessage& msgin, const std::string &serviceNa
 	std::string look;
 	sint32 cell;
 	msgin.serial(messageVersion);
-	nlassert(messageVersion==1);
+	nlassert(messageVersion == 2);
 	msgin.serial(instanceNumber);
 	msgin.serial(playerId);
 	msgin.serial(x);
@@ -887,10 +1014,13 @@ void cbEventCreateNpcGroup( NLNET::CMessage& msgin, const std::string &serviceNa
 	msgin.serial(botsName);
 	msgin.serial(look);
 	msgin.serial(cell);
+	// whether z is the height of the ground at x, y (at the player's place, or given with the command)
+	bool heightKnown;
+	msgin.serial(heightKnown);
 	CAIInstance* instance = CAIS::instance().getAIInstance(instanceNumber);
 	if (instance)
 	{
-		CGroupNpc* npcGroup = instance->eventCreateNpcGroup(nbBots, sheetId, CAIVector(((double)x)/1000.0, ((double)y)/1000.0), dispersionRadius, spawnBots, ((double)orientation)/1000.0, botsName, look);
+		CGroupNpc *npcGroup = instance->eventCreateNpcGroup(nbBots, sheetId, CAIVector(((double)x) / 1000.0, ((double)y) / 1000.0), dispersionRadius, spawnBots, ((double)orientation) / 1000.0, botsName, look, heightKnown, z);
 		if (npcGroup != NULL)
 		{
 			_PlayersLastCreatedNpcGroup[playerId] = npcGroup->getName();
@@ -935,6 +1065,15 @@ void cbEventNpcGroupScript( NLNET::CMessage& msgin, const std::string &serviceNa
 	nlassert(messageVersion==1);
 	msgin.serial(nbString);
 
+	// The two strings read below are in every form of this message: the content comes from
+	// a GM command line, a message that is too short is refused and not read past its end
+	if (nbString < 2)
+	{
+		nlwarning("EVENT_NPC_GROUP_SCRIPT from service '%s' refused: the message carries %u strings, an entity id and at least a script line or a group name are needed",
+		    serviceName.c_str(), nbString);
+		return;
+	}
+
 	string eid;
 	string firstCommand;
 	msgin.serial(eid); // Player or boteid
@@ -948,7 +1087,7 @@ void cbEventNpcGroupScript( NLNET::CMessage& msgin, const std::string &serviceNa
 		nlinfo("  %d '%s'", 0, strings[0].c_str());
 		strings[1] = firstCommand;
 		nlinfo("  %d '%s'", 1, strings[1].c_str());
-		for (uint32 i=2; i<nbString-2; ++i)
+		for (uint32 i = 2; i < nbString; ++i)
 		{
 			msgin.serial(strings[i]);
 			nlinfo("  %d '%s'", i, strings[i].c_str());

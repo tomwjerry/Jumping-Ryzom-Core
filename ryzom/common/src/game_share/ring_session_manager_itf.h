@@ -1,4 +1,3 @@
-
 // Ryzom - MMORPG Framework <http://dev.ryzom.com/projects/ryzom/>
 // Copyright (C) 2010  Winch Gate Property Limited
 //
@@ -34,22 +33,22 @@
 #include "game_share/callback_adaptor.h"
 
 #include "nel/misc/entity_id.h"
-	
+
 #include "game_share/r2_basic_types.h"
-	
+
 #include "game_share/r2_share_itf.h"
-	
+
 #include "nel/net/login_cookie.h"
-	
+
 #include "game_share/welcome_service_itf.h"
-	
+
 #include "game_share/character_sync_itf.h"
-	
+
 #include "game_share/security_check.h"
-	
+
 namespace RSMGR
 {
-	
+
 	class TRunningSessionInfo;
 
 	class TSessionDesc;
@@ -79,7 +78,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 7
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -95,13 +94,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(sps_playing, 4));
 				indexTable.insert(std::make_pair(sps_editing, 5));
 				indexTable.insert(std::make_pair(sps_animating, 6));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -117,8 +116,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -196,16 +194,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TSessionType
 	{
@@ -225,7 +223,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 4
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -238,13 +236,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(st_anim, 1));
 				indexTable.insert(std::make_pair(st_outland, 2));
 				indexTable.insert(std::make_pair(st_mainland, 3));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -257,8 +255,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -336,16 +333,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TSessionOrientation
 	{
@@ -367,7 +364,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 6
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -382,13 +379,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(so_hack_slash, 3));
 				indexTable.insert(std::make_pair(so_guild_training, 4));
 				indexTable.insert(std::make_pair(so_other, 5));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -403,8 +400,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -482,16 +478,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TSessionState
 	{
@@ -511,7 +507,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 4
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -524,13 +520,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(ss_open, 1));
 				indexTable.insert(std::make_pair(ss_locked, 2));
 				indexTable.insert(std::make_pair(ss_closed, 3));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -543,8 +539,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -622,16 +617,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TAnimMode
 	{
@@ -649,7 +644,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 2
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -660,13 +655,13 @@ namespace RSMGR
 				// fill the index table
 				indexTable.insert(std::make_pair(am_dm, 0));
 				indexTable.insert(std::make_pair(am_autonomous, 1));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -677,8 +672,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -756,16 +750,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TAccessType
 	{
@@ -783,7 +777,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 2
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -794,13 +788,13 @@ namespace RSMGR
 				// fill the index table
 				indexTable.insert(std::make_pair(at_public, 0));
 				indexTable.insert(std::make_pair(at_private, 1));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -811,8 +805,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -890,16 +883,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TRuleType
 	{
@@ -917,7 +910,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 2
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -928,13 +921,13 @@ namespace RSMGR
 				// fill the index table
 				indexTable.insert(std::make_pair(rt_strict, 0));
 				indexTable.insert(std::make_pair(rt_liberal, 1));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -945,8 +938,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -1024,16 +1016,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TLevelFilterEnum
 	{
@@ -1052,7 +1044,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 6
 		};
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1066,8 +1058,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			empty_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  empty_val);
 
 			return conversionTable;
 		}
@@ -1143,9 +1134,9 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 	};
-	
+
 	typedef NLMISC::CEnumBitset < TLevelFilterEnum, uint32, TLevelFilterEnum::max_val, ',', NLMISC::TContainedEnum < TLevelFilterEnum, uint32 >, TLevelFilterEnum::TValues > TLevelFilter;
 
 
@@ -1166,7 +1157,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 3
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -1178,13 +1169,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(et_short, 0));
 				indexTable.insert(std::make_pair(et_medium, 1));
 				indexTable.insert(std::make_pair(et_long, 2));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1196,8 +1187,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -1275,16 +1265,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TRaceFilterEnum
 	{
@@ -1301,7 +1291,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 4
 		};
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1313,8 +1303,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			empty_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  empty_val);
 
 			return conversionTable;
 		}
@@ -1390,9 +1379,9 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 	};
-	
+
 	typedef NLMISC::CEnumBitset < TRaceFilterEnum, uint32, TRaceFilterEnum::max_val, ',', NLMISC::TContainedEnum < TRaceFilterEnum, uint32 >, TRaceFilterEnum::TValues > TRaceFilter;
 
 
@@ -1410,7 +1399,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 3
 		};
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1421,8 +1410,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			empty_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  empty_val);
 
 			return conversionTable;
 		}
@@ -1498,9 +1486,9 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 	};
-	
+
 	typedef NLMISC::CEnumBitset < TReligionFilterEnum, uint32, TReligionFilterEnum::max_val, ',', NLMISC::TContainedEnum < TReligionFilterEnum, uint32 >, TReligionFilterEnum::TValues > TReligionFilter;
 
 
@@ -1520,7 +1508,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 2
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -1531,13 +1519,13 @@ namespace RSMGR
 				// fill the index table
 				indexTable.insert(std::make_pair(gf_only_my_guild, 0));
 				indexTable.insert(std::make_pair(gf_any_player, 1));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1548,8 +1536,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -1627,16 +1614,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 
 	struct TShardFilterEnum
 	{
@@ -1681,7 +1668,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 32
 		};
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1721,8 +1708,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			empty_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  empty_val);
 
 			return conversionTable;
 		}
@@ -1798,9 +1784,9 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 	};
-	
+
 	typedef NLMISC::CEnumBitset < TShardFilterEnum, uint32, TShardFilterEnum::max_val, ',', NLMISC::TContainedEnum < TShardFilterEnum, uint32 >, TShardFilterEnum::TValues > TShardFilter;
 	// Info about a running session in a DSS
 	/////////////////////////////////////////////////////////////////
@@ -1826,11 +1812,9 @@ namespace RSMGR
 
 		void setSessionId(TSessionId value)
 		{
-
 				_SessionId = value;
-
 		}
-			// The type of the session
+		// The type of the session
 		TSessionType getSessionType() const
 		{
 			return _SessionType;
@@ -1838,11 +1822,9 @@ namespace RSMGR
 
 		void setSessionType(TSessionType value)
 		{
-
 				_SessionType = value;
-
 		}
-			// Instance ID that host this session
+		// Instance ID that host this session
 		uint32 getInstanceId() const
 		{
 			return _InstanceId;
@@ -1850,11 +1832,9 @@ namespace RSMGR
 
 		void setInstanceId(uint32 value)
 		{
-
 				_InstanceId = value;
-
 		}
-			// Number of characters currently playing in the session (player and pioneer)
+		// Number of characters currently playing in the session (player and pioneer)
 		uint32 getNbPlayingChars() const
 		{
 			return _NbPlayingChars;
@@ -1862,11 +1842,9 @@ namespace RSMGR
 
 		void setNbPlayingChars(uint32 value)
 		{
-
 				_NbPlayingChars = value;
-
 		}
-	
+
 		bool operator == (const TRunningSessionInfo &other) const
 		{
 			return _SessionId == other._SessionId
@@ -1879,7 +1857,6 @@ namespace RSMGR
 		// constructor
 		TRunningSessionInfo()
 		{
-
 		}
 
 		void serial(NLMISC::IStream &s)
@@ -1888,17 +1865,16 @@ namespace RSMGR
 			s.serial(_SessionType);
 			s.serial(_InstanceId);
 			s.serial(_NbPlayingChars);
-
 		}
-		
+
 
 	private:
-	
+
 
 	};
 
 
-		// A character enter the session
+	// A character enter the session
 	// A character leave the session
 	// The session is almost closed
 
@@ -1920,7 +1896,7 @@ namespace RSMGR
 			/// Number of enumerated values
 			nb_enum_items = 3
 		};
-		
+
 		/// Index table to convert enum value to linear index table
 		const std::map<TValues, uint32> &getIndexTable() const
 		{
@@ -1932,13 +1908,13 @@ namespace RSMGR
 				indexTable.insert(std::make_pair(se_char_enter, 0));
 				indexTable.insert(std::make_pair(se_char_leave, 1));
 				indexTable.insert(std::make_pair(se_session_closing, 2));
-			
+
 				init = true;
 			}
 
 			return indexTable;
 		}
-		
+
 
 		static const NLMISC::CStringConversion<TValues> &getConversionTable()
 		{
@@ -1950,8 +1926,7 @@ namespace RSMGR
 			};
 			static NLMISC::CStringConversion<TValues>
 			conversionTable(TValues_nl_string_conversion_table, sizeof(TValues_nl_string_conversion_table)
-			/ sizeof(TValues_nl_string_conversion_table[0]), 
-			invalid_val);
+			/ sizeof(TValues_nl_string_conversion_table[0]),  invalid_val);
 
 			return conversionTable;
 		}
@@ -2029,16 +2004,16 @@ namespace RSMGR
 			return getConversionTable().isValid(_Value);
 		}
 
-		
+
 		uint32 asIndex()
 		{
 			std::map<TValues, uint32>::const_iterator it(getIndexTable().find(_Value));
 			nlassert(it != getIndexTable().end());
 			return it->second;
 		}
-		
+
 	};
-	
+
 	/////////////////////////////////////////////////////////////////
 	// WARNING : this is a generated file, don't change it !
 	/////////////////////////////////////////////////////////////////
@@ -2064,9 +2039,9 @@ namespace RSMGR
 
 		// unused interceptors
 		std::string			fwdBuildModuleManifest() const	{ return std::string(); }
-		void				fwdOnModuleUp(NLNET::IModuleProxy *moduleProxy)  {}
-		void				fwdOnModuleDown(NLNET::IModuleProxy *moduleProxy) {}
-		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy *moduleProxy) {}
+		void				fwdOnModuleUp(NLNET::IModuleProxy * /* moduleProxy */)  {}
+		void				fwdOnModuleDown(NLNET::IModuleProxy * /* moduleProxy */) {}
+		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy * /* moduleProxy */) {}
 
 		// process module message interceptor
 		bool fwdOnProcessModuleMessage(NLNET::IModuleProxy *sender, const NLNET::CMessage &message);
@@ -2077,7 +2052,7 @@ namespace RSMGR
 
 		const TMessageHandlerMap &getMessageHandlers() const;
 
-		
+
 		void registerDSS_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &__message);
 
 		void sessionCreated_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &__message);
@@ -2184,22 +2159,22 @@ namespace RSMGR
 
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_registerDSS(NLNET::CMessage &__message, uint32 shardId, const std::vector < TRunningSessionInfo > &runningSessions);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_sessionCreated(NLNET::CMessage &__message, const RSMGR::TRunningSessionInfo &sessionInfo);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_reportSessionEvent(NLNET::CMessage &__message, RSMGR::TSessionEvent event, TSessionId sessionId, uint32 charId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_scenarioStarted(NLNET::CMessage &__message, TSessionId sessionId, const R2::TRunningScenarioInfo &scenarioInfo);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_reportCharacterKicked(NLNET::CMessage &__message, TSessionId sessionId, uint32 charId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_scenarioEnded(NLNET::CMessage &__message, TSessionId sessionId, const R2::TRunningScenarioInfo &scenarioInfo, uint32 rrpScored, uint32 scenarioPointScored, uint32 timeTaken, const std::vector < uint32 > &participants);
-	
+
 
 
 
@@ -2230,9 +2205,9 @@ namespace RSMGR
 
 		// unused interceptors
 		std::string			fwdBuildModuleManifest() const	{ return std::string(); }
-		void				fwdOnModuleUp(NLNET::IModuleProxy *moduleProxy)  {}
-		void				fwdOnModuleDown(NLNET::IModuleProxy *moduleProxy) {}
-		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy *moduleProxy) {}
+		void				fwdOnModuleUp(NLNET::IModuleProxy * /* moduleProxy */)  {}
+		void				fwdOnModuleDown(NLNET::IModuleProxy * /* moduleProxy */) {}
+		void				fwdOnModuleSecurityChange(NLNET::IModuleProxy * /* moduleProxy */) {}
 
 		// process module message interceptor
 		bool fwdOnProcessModuleMessage(NLNET::IModuleProxy *sender, const NLNET::CMessage &message);
@@ -2243,7 +2218,7 @@ namespace RSMGR
 
 		const TMessageHandlerMap &getMessageHandlers() const;
 
-		
+
 		void createSession_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &__message);
 
 		void addCharacterInSession_skel(NLNET::IModuleProxy *sender, const NLNET::CMessage &__message);
@@ -2366,31 +2341,31 @@ namespace RSMGR
 
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_createSession(NLNET::CMessage &__message, uint32 ownerCharId, TSessionId sessionId, const RSMGR::TSessionType &type);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_addCharacterInSession(NLNET::CMessage &__message, TSessionId sessionId, uint32 charId, const WS::TUserRole &enterAs, const std::string &ringAccess, bool newcomer);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_closeSession(NLNET::CMessage &__message, TSessionId sessionId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_stopHibernation(NLNET::CMessage &__message, TSessionId sessionId, uint32 ownerId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_characterKicked(NLNET::CMessage &__message, TSessionId sessionId, uint32 charId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_characterUnkicked(NLNET::CMessage &__message, TSessionId sessionId, uint32 charId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_teleportOneCharacterToAnother(NLNET::CMessage &__message, TSessionId sessionId, uint32 sourceCharId, uint32 destCharId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_hibernateSession(NLNET::CMessage &__message, TSessionId sessionId);
-	
+
 		// Message serializer. Return the message received in reference for easier integration
 		static const NLNET::CMessage &buildMessageFor_setSessionStartParams(NLNET::CMessage &__message, uint32 charId, TSessionId sessionId, const std::string &initialIslandLocation, const std::string &initialEntryPointLocation, const std::string &initialSeason);
-	
+
 
 
 
@@ -2416,6 +2391,7 @@ namespace RSMGR
 				{	"STSS",	CRingSessionManagerWebItf::cb_startSession	},
 				{	"CLSS",	CRingSessionManagerWebItf::cb_closeSession	},
 				{	"CLESS",	CRingSessionManagerWebItf::cb_closeEditSession	},
+				{	"CLANSS",	CRingSessionManagerWebItf::cb_closeAnimSessions	},
 				{	"AFC",	CRingSessionManagerWebItf::cb_addFriendCharacter	},
 				{	"RFC",	CRingSessionManagerWebItf::cb_removeFriendCharacter	},
 				{	"ABC",	CRingSessionManagerWebItf::cb_addBannedCharacter	},
@@ -2501,6 +2477,23 @@ namespace RSMGR
 			_CallbackServer->setDisconnectionCallback (_cbDisconnection, this);
 
 			_CallbackServer->init(port);
+		}
+
+		/// Open the interface socket on the specified address, whatever the BindAddress of the service is (a port for clients)
+		void openItf(const NLNET::CInetAddress &addr)
+		{
+			NLNET::TCallbackItem *arrayPtr;
+			uint32 arraySize;
+
+
+
+			getCallbakArray(arrayPtr, arraySize);
+			_CallbackServer->addCallbackArray(arrayPtr, arraySize);
+
+			_CallbackServer->setConnectionCallback (_cbConnection, this);
+			_CallbackServer->setDisconnectionCallback (_cbDisconnection, this);
+
+			_CallbackServer->init(addr);
 		}
 
 		/** Must be called evenly, update the network subclass to receive message
@@ -2614,6 +2607,7 @@ namespace RSMGR
 		//         18 : Can't find session log to validate session access
 		//         19 : Can't find scenario info to validate session access
 		//         20 : Scenario is not allowed to free trial players
+		//         21 : Character is kicked from the session
 
 		void joinSessionResult(NLNET::TSockId dest, uint32 userId, TSessionId sessionId, uint32 result, const std::string &shardAddr, const TSessionPartStatus &participantStatus)
 		{
@@ -2947,6 +2941,31 @@ namespace RSMGR
 
 
 			callback->on_closeEditSession(from, charId);
+
+		}
+
+		static void cb_closeAnimSessions (NLNET::CMessage &message, NLNET::TSockId from, NLNET::CCallbackNetBase &netbase)
+		{
+			H_AUTO(closeAnimSessions_on_closeAnimSessions);
+#ifdef NL_DEBUG
+			nldebug("CRingSessionManagerWeb::cb_closeAnimSessions received from class '%s'", typeid(netbase).name());
+#endif
+			ICallbackServerAdaptor *adaptor = static_cast< ICallbackServerAdaptor *>(netbase.getUserData());
+
+			CRingSessionManagerWebItf *callback = (CRingSessionManagerWebItf *)adaptor->getContainerClass();
+
+			if (callback  == nullptr)
+				return;
+			uint32	charId;
+			nlRead(message, serial, charId);
+
+
+#ifdef NL_DEBUG
+			nldebug("CRingSessionManagerWeb::cb_closeAnimSessions : calling on_closeAnimSessions");
+#endif
+
+
+			callback->on_closeAnimSessions(from, charId);
 
 		}
 
@@ -3667,6 +3686,13 @@ namespace RSMGR
 		//                         5 : internal error
 		virtual void on_closeEditSession(NLNET::TSockId from, uint32 charId) =0;
 
+		// Close the animation sessions that the character owns and that are open, and nothing else
+		// Return 'invokeResult' : 0 : ok, sessions closed (or about to close)
+		//                         1 : char not found
+		//                         2 : failed to close the sessions, internal error
+		//                         3 : the character owns no open animation session
+		virtual void on_closeAnimSessions(NLNET::TSockId from, uint32 charId) =0;
+
 		// Add a character in a user friend list
 		// Return 'invokeResult' : 0 : ok
 		//                         1 : user not found
@@ -3748,7 +3774,7 @@ namespace RSMGR
 		//                1 : char not found
 		//                2 : session not found
 		//                3 : character already subscribed to or invited in the session
-		//                4 : session not public
+		//                4 : session not public (not an animation session, not of public access, or its subscription is closed)
 		//                5 : character banned
 		//                6 : no place left, session is full
 		//                7 : session owner not found
@@ -3798,6 +3824,7 @@ namespace RSMGR
 		//                3 : kicked character has no participation in the session
 		//                4 : internal error
 		//                5 : owner char don't own the session
+		//                6 : the owner of the session can't be kicked
 		virtual void on_kickCharacter(NLNET::TSockId from, uint32 ownerCharId, TSessionId sessionId, uint32 kickedCharId) =0;
 
 		// Unkick a character from a session
@@ -4142,6 +4169,22 @@ namespace RSMGR
 
 			_CallbackClient->send(message);
 		}
+		// Close the animation sessions that the character owns and that are open, and nothing else
+		// Return 'invokeResult' : 0 : ok, sessions closed (or about to close)
+		//                         1 : char not found
+		//                         2 : failed to close the sessions, internal error
+		//                         3 : the character owns no open animation session
+
+		void closeAnimSessions(uint32 charId)
+		{
+#ifdef NL_DEBUG
+			nldebug("CRingSessionManagerWebClient::closeAnimSessions called");
+#endif
+			NLNET::CMessage message("CLANSS");
+			nlWrite(message, serial, charId);
+
+			_CallbackClient->send(message);
+		}
 		// Add a character in a user friend list
 		// Return 'invokeResult' : 0 : ok
 		//                         1 : user not found
@@ -4318,7 +4361,7 @@ namespace RSMGR
 		//                1 : char not found
 		//                2 : session not found
 		//                3 : character already subscribed to or invited in the session
-		//                4 : session not public
+		//                4 : session not public (not an animation session, not of public access, or its subscription is closed)
 		//                5 : character banned
 		//                6 : no place left, session is full
 		//                7 : session owner not found
@@ -4437,6 +4480,7 @@ namespace RSMGR
 		//                3 : kicked character has no participation in the session
 		//                4 : internal error
 		//                5 : owner char don't own the session
+		//                6 : the owner of the session can't be kicked
 
 		void kickCharacter(uint32 ownerCharId, TSessionId sessionId, uint32 kickedCharId)
 		{
@@ -4815,6 +4859,7 @@ namespace RSMGR
 		//         18 : Can't find session log to validate session access
 		//         19 : Can't find scenario info to validate session access
 		//         20 : Scenario is not allowed to free trial players
+		//         21 : Character is kicked from the session
 		virtual void on_joinSessionResult(NLNET::TSockId from, uint32 userId, TSessionId sessionId, uint32 result, const std::string &shardAddr, const TSessionPartStatus &participantStatus) =0;
 
 		// See joinSessionResult.
@@ -4835,48 +4880,48 @@ namespace RSMGR
 	class TSessionDesc
 	{
 	protected:
-		// 
+		//
 		TSessionId	_SessionId;
-		// 
+		//
 		bool	_RequesterCharInvited;
-		// 
+		//
 		bool	_RequesterCharKicked;
-		// 
+		//
 		std::string	_OwnerName;
-		// 
+		//
 		std::string	_Title;
-		// 
+		//
 		std::string	_Description;
-		// 
+		//
 		TAnimMode	_AnimMode;
-		// 
+		//
 		R2::TSessionLevel	_SessionLevel;
-		// 
+		//
 		bool	_AllowFreeTrial;
-		// 
+		//
 		uint32	_LaunchDate;
-		// 
+		//
 		uint32	_NbConnectedPlayer;
-		// 
+		//
 		std::string	_Language;
-		// 
+		//
 		TSessionOrientation	_Orientation;
-		// 
+		//
 		uint32	_NbRating;
-		// 
+		//
 		uint32	_RateFun;
-		// 
+		//
 		uint32	_RateDifficulty;
-		// 
+		//
 		uint32	_RateAccessibility;
-		// 
+		//
 		uint32	_RateOriginality;
-		// 
+		//
 		uint32	_RateDirection;
-		// 
+		//
 		uint32	_ScenarioRRPTotal;
 	public:
-		// 
+		//
 		TSessionId getSessionId() const
 		{
 			return _SessionId;
@@ -4884,11 +4929,9 @@ namespace RSMGR
 
 		void setSessionId(TSessionId value)
 		{
-
 				_SessionId = value;
-
 		}
-			// 
+		//
 		bool getRequesterCharInvited() const
 		{
 			return _RequesterCharInvited;
@@ -4896,11 +4939,9 @@ namespace RSMGR
 
 		void setRequesterCharInvited(bool value)
 		{
-
 				_RequesterCharInvited = value;
-
 		}
-			// 
+		//
 		bool getRequesterCharKicked() const
 		{
 			return _RequesterCharKicked;
@@ -4908,11 +4949,9 @@ namespace RSMGR
 
 		void setRequesterCharKicked(bool value)
 		{
-
 				_RequesterCharKicked = value;
-
 		}
-			// 
+		//
 		const std::string &getOwnerName() const
 		{
 			return _OwnerName;
@@ -4923,16 +4962,11 @@ namespace RSMGR
 			return _OwnerName;
 		}
 
-
 		void setOwnerName(const std::string &value)
 		{
-
-
 				_OwnerName = value;
-
-				
 		}
-			// 
+		//
 		const std::string &getTitle() const
 		{
 			return _Title;
@@ -4943,16 +4977,11 @@ namespace RSMGR
 			return _Title;
 		}
 
-
 		void setTitle(const std::string &value)
 		{
-
-
 				_Title = value;
-
-				
 		}
-			// 
+		//
 		const std::string &getDescription() const
 		{
 			return _Description;
@@ -4963,16 +4992,11 @@ namespace RSMGR
 			return _Description;
 		}
 
-
 		void setDescription(const std::string &value)
 		{
-
-
 				_Description = value;
-
-				
 		}
-			// 
+		//
 		TAnimMode getAnimMode() const
 		{
 			return _AnimMode;
@@ -4980,11 +5004,9 @@ namespace RSMGR
 
 		void setAnimMode(TAnimMode value)
 		{
-
 				_AnimMode = value;
-
 		}
-			// 
+		//
 		R2::TSessionLevel getSessionLevel() const
 		{
 			return _SessionLevel;
@@ -4992,11 +5014,9 @@ namespace RSMGR
 
 		void setSessionLevel(R2::TSessionLevel value)
 		{
-
 				_SessionLevel = value;
-
 		}
-			// 
+		//
 		bool getAllowFreeTrial() const
 		{
 			return _AllowFreeTrial;
@@ -5004,11 +5024,9 @@ namespace RSMGR
 
 		void setAllowFreeTrial(bool value)
 		{
-
 				_AllowFreeTrial = value;
-
 		}
-			// 
+		//
 		uint32 getLaunchDate() const
 		{
 			return _LaunchDate;
@@ -5016,11 +5034,9 @@ namespace RSMGR
 
 		void setLaunchDate(uint32 value)
 		{
-
 				_LaunchDate = value;
-
 		}
-			// 
+		//
 		uint32 getNbConnectedPlayer() const
 		{
 			return _NbConnectedPlayer;
@@ -5028,11 +5044,9 @@ namespace RSMGR
 
 		void setNbConnectedPlayer(uint32 value)
 		{
-
 				_NbConnectedPlayer = value;
-
 		}
-			// 
+		//
 		const std::string &getLanguage() const
 		{
 			return _Language;
@@ -5043,16 +5057,11 @@ namespace RSMGR
 			return _Language;
 		}
 
-
 		void setLanguage(const std::string &value)
 		{
-
-
 				_Language = value;
-
-				
 		}
-			// 
+		//
 		TSessionOrientation getOrientation() const
 		{
 			return _Orientation;
@@ -5060,11 +5069,9 @@ namespace RSMGR
 
 		void setOrientation(TSessionOrientation value)
 		{
-
 				_Orientation = value;
-
 		}
-			// 
+		//
 		uint32 getNbRating() const
 		{
 			return _NbRating;
@@ -5072,11 +5079,9 @@ namespace RSMGR
 
 		void setNbRating(uint32 value)
 		{
-
 				_NbRating = value;
-
 		}
-			// 
+		//
 		uint32 getRateFun() const
 		{
 			return _RateFun;
@@ -5084,11 +5089,9 @@ namespace RSMGR
 
 		void setRateFun(uint32 value)
 		{
-
 				_RateFun = value;
-
 		}
-			// 
+		//
 		uint32 getRateDifficulty() const
 		{
 			return _RateDifficulty;
@@ -5096,11 +5099,9 @@ namespace RSMGR
 
 		void setRateDifficulty(uint32 value)
 		{
-
 				_RateDifficulty = value;
-
 		}
-			// 
+		//
 		uint32 getRateAccessibility() const
 		{
 			return _RateAccessibility;
@@ -5108,11 +5109,9 @@ namespace RSMGR
 
 		void setRateAccessibility(uint32 value)
 		{
-
 				_RateAccessibility = value;
-
 		}
-			// 
+		//
 		uint32 getRateOriginality() const
 		{
 			return _RateOriginality;
@@ -5120,11 +5119,9 @@ namespace RSMGR
 
 		void setRateOriginality(uint32 value)
 		{
-
 				_RateOriginality = value;
-
 		}
-			// 
+		//
 		uint32 getRateDirection() const
 		{
 			return _RateDirection;
@@ -5132,11 +5129,9 @@ namespace RSMGR
 
 		void setRateDirection(uint32 value)
 		{
-
 				_RateDirection = value;
-
 		}
-			// 
+		//
 		uint32 getScenarioRRPTotal() const
 		{
 			return _ScenarioRRPTotal;
@@ -5144,11 +5139,9 @@ namespace RSMGR
 
 		void setScenarioRRPTotal(uint32 value)
 		{
-
 				_ScenarioRRPTotal = value;
-
 		}
-	
+
 		bool operator == (const TSessionDesc &other) const
 		{
 			return _SessionId == other._SessionId
@@ -5177,7 +5170,6 @@ namespace RSMGR
 		// constructor
 		TSessionDesc()
 		{
-
 		}
 
 		void serial(NLMISC::IStream &s)
@@ -5202,46 +5194,45 @@ namespace RSMGR
 			s.serial(_RateOriginality);
 			s.serial(_RateDirection);
 			s.serial(_ScenarioRRPTotal);
-
 		}
-		
+
 
 	private:
-	
+
 
 	};
 
 
-		/////////////////////////////////////////////////////////////////
+	/////////////////////////////////////////////////////////////////
 	// WARNING : this is a generated file, don't change it !
 	/////////////////////////////////////////////////////////////////
 	class TCharDesc
 	{
 	protected:
-		// 
+		//
 		uint32	_CharId;
-		// 
+		//
 		bool	_Connected;
-		// 
+		//
 		bool	_Kicked;
-		// 
+		//
 		std::string	_CharName;
-		// 
+		//
 		std::string	_GuildName;
-		// 
+		//
 		uint32	_ShardId;
-		// 
+		//
 		R2::TSessionLevel	_Level;
-		// 
+		//
 		CHARSYNC::TRace	_Race;
-		// 
+		//
 		CHARSYNC::TCivilisation	_Civilisation;
-		// 
+		//
 		CHARSYNC::TCult	_Cult;
-		// 
+		//
 		TSessionPartStatus	_PartStatus;
 	public:
-		// 
+		//
 		uint32 getCharId() const
 		{
 			return _CharId;
@@ -5249,11 +5240,9 @@ namespace RSMGR
 
 		void setCharId(uint32 value)
 		{
-
 				_CharId = value;
-
 		}
-			// 
+		//
 		bool getConnected() const
 		{
 			return _Connected;
@@ -5261,11 +5250,9 @@ namespace RSMGR
 
 		void setConnected(bool value)
 		{
-
 				_Connected = value;
-
 		}
-			// 
+		//
 		bool getKicked() const
 		{
 			return _Kicked;
@@ -5273,11 +5260,9 @@ namespace RSMGR
 
 		void setKicked(bool value)
 		{
-
 				_Kicked = value;
-
 		}
-			// 
+		//
 		const std::string &getCharName() const
 		{
 			return _CharName;
@@ -5288,16 +5273,11 @@ namespace RSMGR
 			return _CharName;
 		}
 
-
 		void setCharName(const std::string &value)
 		{
-
-
 				_CharName = value;
-
-				
 		}
-			// 
+		//
 		const std::string &getGuildName() const
 		{
 			return _GuildName;
@@ -5308,16 +5288,11 @@ namespace RSMGR
 			return _GuildName;
 		}
 
-
 		void setGuildName(const std::string &value)
 		{
-
-
 				_GuildName = value;
-
-				
 		}
-			// 
+		//
 		uint32 getShardId() const
 		{
 			return _ShardId;
@@ -5325,11 +5300,9 @@ namespace RSMGR
 
 		void setShardId(uint32 value)
 		{
-
 				_ShardId = value;
-
 		}
-			// 
+		//
 		R2::TSessionLevel getLevel() const
 		{
 			return _Level;
@@ -5337,11 +5310,9 @@ namespace RSMGR
 
 		void setLevel(R2::TSessionLevel value)
 		{
-
 				_Level = value;
-
 		}
-			// 
+		//
 		CHARSYNC::TRace getRace() const
 		{
 			return _Race;
@@ -5349,11 +5320,9 @@ namespace RSMGR
 
 		void setRace(CHARSYNC::TRace value)
 		{
-
 				_Race = value;
-
 		}
-			// 
+		//
 		CHARSYNC::TCivilisation getCivilisation() const
 		{
 			return _Civilisation;
@@ -5361,11 +5330,9 @@ namespace RSMGR
 
 		void setCivilisation(CHARSYNC::TCivilisation value)
 		{
-
 				_Civilisation = value;
-
 		}
-			// 
+		//
 		CHARSYNC::TCult getCult() const
 		{
 			return _Cult;
@@ -5373,11 +5340,9 @@ namespace RSMGR
 
 		void setCult(CHARSYNC::TCult value)
 		{
-
 				_Cult = value;
-
 		}
-			// 
+		//
 		TSessionPartStatus getPartStatus() const
 		{
 			return _PartStatus;
@@ -5385,11 +5350,9 @@ namespace RSMGR
 
 		void setPartStatus(TSessionPartStatus value)
 		{
-
 				_PartStatus = value;
-
 		}
-	
+
 		bool operator == (const TCharDesc &other) const
 		{
 			return _CharId == other._CharId
@@ -5409,7 +5372,6 @@ namespace RSMGR
 		// constructor
 		TCharDesc()
 		{
-
 		}
 
 		void serial(NLMISC::IStream &s)
@@ -5425,17 +5387,16 @@ namespace RSMGR
 			s.serial(_Civilisation);
 			s.serial(_Cult);
 			s.serial(_PartStatus);
-
 		}
-		
+
 
 	private:
-	
+
 
 	};
 
 
-		// Callback interface used by client to request session info
+	// Callback interface used by client to request session info
 
 	class CSessionBrowserServerWebItf : public CRingSessionManagerWebItf
 
@@ -5448,6 +5409,7 @@ namespace RSMGR
 			{
 				{	"AUTH",	CSessionBrowserServerWebItf::cb_authenticate	},
 				{	"GSL",	CSessionBrowserServerWebItf::cb_getSessionList	},
+				{	"GESL",	CSessionBrowserServerWebItf::cb_getEditSessionList	},
 				{	"GCL",	CSessionBrowserServerWebItf::cb_getCharList	},
 				{	"ICBN",	CSessionBrowserServerWebItf::cb_inviteCharacterByName	},
 				{	"GMSR",	CSessionBrowserServerWebItf::cb_getMyRatings	},
@@ -5514,6 +5476,27 @@ namespace RSMGR
 			_CallbackServer->init(port);
 		}
 
+		/// Open the interface socket on the specified address, whatever the BindAddress of the service is (a port for clients)
+		void openItf(const NLNET::CInetAddress &addr)
+		{
+			NLNET::TCallbackItem *arrayPtr;
+			uint32 arraySize;
+
+
+			// add callback array of the base interface class
+			CRingSessionManagerWebItf::getCallbakArray(arrayPtr, arraySize);
+			_CallbackServer->addCallbackArray(arrayPtr, arraySize);
+
+
+			getCallbakArray(arrayPtr, arraySize);
+			_CallbackServer->addCallbackArray(arrayPtr, arraySize);
+
+			_CallbackServer->setConnectionCallback (_cbConnection, this);
+			_CallbackServer->setDisconnectionCallback (_cbDisconnection, this);
+
+			_CallbackServer->init(addr);
+		}
+
 		/** Must be called evenly, update the network subclass to receive message
 		 *	and dispatch method invokation.
 		 */
@@ -5540,6 +5523,20 @@ namespace RSMGR
 			nldebug("CSessionBrowserServerWeb::sessionList called");
 #endif
 			NLNET::CMessage message("SL");
+			nlWrite(message, serial, charId);
+			nlWrite(message, serialCont, const_cast < std::vector < TSessionDesc >& > (sessions));
+
+			_CallbackServer->send(message, dest);
+		}
+		// Return the list of the edit sessions the character is invited to
+
+		void editSessionList(NLNET::TSockId dest, uint32 charId, const std::vector < TSessionDesc > &sessions)
+		{
+			H_AUTO(editSessionList_editSessionList);
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWeb::editSessionList called");
+#endif
+			NLNET::CMessage message("ESL");
 			nlWrite(message, serial, charId);
 			nlWrite(message, serialCont, const_cast < std::vector < TSessionDesc >& > (sessions));
 
@@ -5698,6 +5695,31 @@ namespace RSMGR
 
 
 			callback->on_getSessionList(from, charId);
+
+		}
+
+		static void cb_getEditSessionList (NLNET::CMessage &message, NLNET::TSockId from, NLNET::CCallbackNetBase &netbase)
+		{
+			H_AUTO(getEditSessionList_on_getEditSessionList);
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWeb::cb_getEditSessionList received from class '%s'", typeid(netbase).name());
+#endif
+			ICallbackServerAdaptor *adaptor = static_cast< ICallbackServerAdaptor *>(netbase.getUserData());
+
+			CSessionBrowserServerWebItf *callback = (CSessionBrowserServerWebItf *)adaptor->getContainerClass();
+
+			if (callback  == nullptr)
+				return;
+			uint32	charId;
+			nlRead(message, serial, charId);
+
+
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWeb::cb_getEditSessionList : calling on_getEditSessionList");
+#endif
+
+
+			callback->on_getEditSessionList(from, charId);
 
 		}
 
@@ -5929,6 +5951,10 @@ namespace RSMGR
 		// for the requesting character.
 		virtual void on_getSessionList(NLNET::TSockId from, uint32 charId) =0;
 
+		// Ask for the list of the edit sessions of other characters
+		// that the requesting character is invited to as an editor.
+		virtual void on_getEditSessionList(NLNET::TSockId from, uint32 charId) =0;
+
 		// Ask for the list of player characters that are available
 		// for the requesting session.
 		virtual void on_getCharList(NLNET::TSockId from, uint32 charId, TSessionId sessionId) =0;
@@ -5940,13 +5966,13 @@ namespace RSMGR
 		// The invited char id is deducted from the name by using.
 		// the full name rules for shard resolution.
 		// Return invoke_result with the following error codes :
-		// 		0   :	no error
-		// 		100 :	unknown onwer char
-		// 		101 :	player already invited
-		// 		102 :	no current session
-		// 		103 :	internal error
-		// 		104 :	invited char not found
-		// 		plus all the error code from inviteCharacter in the ring session manager interface
+		//   0   : no error
+		//   100 : unknown onwer char
+		//   101 : player already invited
+		//   102 : no current session
+		//   103 : internal error
+		//   104 : invited char not found
+		//   plus all the error code from inviteCharacter in the ring session manager interface
 		virtual void on_inviteCharacterByName(NLNET::TSockId from, uint32 charId, std::string invitedCharName) =0;
 
 		// Ask for character existing rating for the current session scenario
@@ -5991,6 +6017,7 @@ namespace RSMGR
 			static NLNET::TCallbackItem callbackArray[] =
 			{
 				{	"SL",	CSessionBrowserServerWebClientItf::cb_sessionList	},
+				{	"ESL",	CSessionBrowserServerWebClientItf::cb_editSessionList	},
 				{	"CL",	CSessionBrowserServerWebClientItf::cb_charList	},
 				{	"PR",	CSessionBrowserServerWebClientItf::cb_playerRatings	},
 				{	"SAS",	CSessionBrowserServerWebClientItf::cb_sessionAverageScores	},
@@ -6022,6 +6049,7 @@ namespace RSMGR
 			if (!initialized)
 			{
 			messageNames.insert(std::make_pair(std::string("on_sessionList"), std::string("SL")));
+			messageNames.insert(std::make_pair(std::string("on_editSessionList"), std::string("ESL")));
 			messageNames.insert(std::make_pair(std::string("on_charList"), std::string("CL")));
 			messageNames.insert(std::make_pair(std::string("on_playerRatings"), std::string("PR")));
 			messageNames.insert(std::make_pair(std::string("on_sessionAverageScores"), std::string("SAS")));
@@ -6120,6 +6148,19 @@ namespace RSMGR
 
 			_CallbackClient->send(message);
 		}
+		// Ask for the list of the edit sessions of other characters
+		// that the requesting character is invited to as an editor.
+
+		void getEditSessionList(uint32 charId)
+		{
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWebClient::getEditSessionList called");
+#endif
+			NLNET::CMessage message("GESL");
+			nlWrite(message, serial, charId);
+
+			_CallbackClient->send(message);
+		}
 		// Ask for the list of player characters that are available
 		// for the requesting session.
 
@@ -6141,13 +6182,13 @@ namespace RSMGR
 		// The invited char id is deducted from the name by using.
 		// the full name rules for shard resolution.
 		// Return invoke_result with the following error codes :
-		// 		0   :	no error
-		// 		100 :	unknown onwer char
-		// 		101 :	player already invited
-		// 		102 :	no current session
-		// 		103 :	internal error
-		// 		104 :	invited char not found
-		// 		plus all the error code from inviteCharacter in the ring session manager interface
+		//   0   : no error
+		//   100 : unknown onwer char
+		//   101 : player already invited
+		//   102 : no current session
+		//   103 : internal error
+		//   104 : invited char not found
+		//   plus all the error code from inviteCharacter in the ring session manager interface
 
 		void inviteCharacterByName(uint32 charId, std::string invitedCharName)
 		{
@@ -6261,6 +6302,30 @@ namespace RSMGR
 #endif
 
 			callback->on_sessionList(from, charId, sessions);
+		}
+
+		static void cb_editSessionList (NLNET::CMessage &message, NLNET::TSockId from, NLNET::CCallbackNetBase &netbase)
+		{
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWebClient::cb_editSessionList received from class '%s'", typeid(netbase).name());
+#endif
+			ICallbackClientAdaptor *adaptor = static_cast< ICallbackClientAdaptor *>(netbase.getUserData());
+
+			CSessionBrowserServerWebClientItf *callback = (CSessionBrowserServerWebClientItf *)adaptor->getContainerClass();
+
+			if (callback  == nullptr)
+				return;
+			uint32	charId;
+			std::vector < TSessionDesc >	sessions;
+			nlRead(message, serial, charId);
+			nlRead(message, serialCont, sessions);
+
+
+#ifdef NL_DEBUG
+			nldebug("CSessionBrowserServerWebClient::cb_editSessionList : calling on_editSessionList");
+#endif
+
+			callback->on_editSessionList(from, charId, sessions);
 		}
 
 		static void cb_charList (NLNET::CMessage &message, NLNET::TSockId from, NLNET::CCallbackNetBase &netbase)
@@ -6453,6 +6518,9 @@ namespace RSMGR
 		// Return the list of available session
 		virtual void on_sessionList(NLNET::TSockId from, uint32 charId, const std::vector < TSessionDesc > &sessions) =0;
 
+		// Return the list of the edit sessions the character is invited to
+		virtual void on_editSessionList(NLNET::TSockId from, uint32 charId, const std::vector < TSessionDesc > &sessions) =0;
+
 		// Return the list of player characters in the session
 		virtual void on_charList(NLNET::TSockId from, uint32 charId, TSessionId sessionId, const std::vector < TCharDesc > &characters) =0;
 
@@ -6474,5 +6542,5 @@ namespace RSMGR
 	};
 
 }
-	
+
 #endif

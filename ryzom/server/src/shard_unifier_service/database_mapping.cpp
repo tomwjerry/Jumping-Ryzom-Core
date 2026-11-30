@@ -1627,6 +1627,24 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadSessionParticipants(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CCharacter::remove : failed to load the SessionParticipants children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadKnownBy(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CCharacter::remove : failed to load the KnownBy children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadPlayerRatings(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CCharacter::remove : failed to load the PlayerRatings children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM characters ";
 		
@@ -1640,8 +1658,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child SessionParticipants
-					nlassert(loadSessionParticipants(connection, __FILE__, __LINE__));
-
 					const std::vector < CSessionParticipantPtr > & childs = getSessionParticipants();
 
 					while (!childs.empty())
@@ -1653,8 +1669,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child KnownBy
-					nlassert(loadKnownBy(connection, __FILE__, __LINE__));
-
 					const std::vector < CKnownUserPtr > & childs = getKnownBy();
 
 					while (!childs.empty())
@@ -1666,8 +1680,6 @@ namespace RSMGR
 
 				{
 					// unreference (and update) for vector child PlayerRatings
-					nlassert(loadPlayerRatings(connection, __FILE__, __LINE__));
-
 					const std::vector < CPlayerRatingPtr > & childs = getPlayerRatings();
 
 					for (uint i=0; i < childs.size(); ++i)
@@ -2640,6 +2652,34 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadKnownUsers(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CRingUser::remove : failed to load the KnownUsers children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadCharacters(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CRingUser::remove : failed to load the Characters children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadFolders(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CRingUser::remove : failed to load the Folders children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadFolderAccess(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CRingUser::remove : failed to load the FolderAccess children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadGMStatus(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CRingUser::remove : failed to load the GMStatus children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM ring_users ";
 		
@@ -2653,8 +2693,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child KnownUsers
-					nlassert(loadKnownUsers(connection, __FILE__, __LINE__));
-
 					const std::vector < CKnownUserPtr > & childs = getKnownUsers();
 
 					while (!childs.empty())
@@ -2666,8 +2704,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for map child Characters
-					nlassert(loadCharacters(connection, __FILE__, __LINE__));
-
 					const std::map < uint32, CCharacterPtr > & childs = getCharacters();
 
 					while (!childs.empty())
@@ -2678,16 +2714,12 @@ namespace RSMGR
 
 				{
 					// cascading deletion for single child GMStatus
-					nlassert(loadGMStatus(connection, __FILE__, __LINE__));
-
 					if (getGMStatus() != NULL)
 						getGMStatus()->remove(connection);
 				}
 
 				{
 					// unreference (and update) for vector child Folders
-					nlassert(loadFolders(connection, __FILE__, __LINE__));
-
 					const std::vector < CFolderPtr > & childs = getFolders();
 
 					for (uint i=0; i < childs.size(); ++i)
@@ -2700,8 +2732,6 @@ namespace RSMGR
 
 				{
 					// unreference (and update) for vector child FolderAccess
-					nlassert(loadFolderAccess(connection, __FILE__, __LINE__));
-
 					const std::vector < CFolderAccessPtr > & childs = getFolderAccess();
 
 					for (uint i=0; i < childs.size(); ++i)
@@ -3577,6 +3607,24 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadSessionParticipants(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CSession::remove : failed to load the SessionParticipants children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadGuildInvites(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CSession::remove : failed to load the GuildInvites children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadJournalEntries(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CSession::remove : failed to load the JournalEntries children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM sessions ";
 		
@@ -3590,8 +3638,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child SessionParticipants
-					nlassert(loadSessionParticipants(connection, __FILE__, __LINE__));
-
 					const std::vector < CSessionParticipantPtr > & childs = getSessionParticipants();
 
 					while (!childs.empty())
@@ -3603,8 +3649,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child GuildInvites
-					nlassert(loadGuildInvites(connection, __FILE__, __LINE__));
-
 					const std::vector < CGuildInvitePtr > & childs = getGuildInvites();
 
 					while (!childs.empty())
@@ -3616,8 +3660,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child JournalEntries
-					nlassert(loadJournalEntries(connection, __FILE__, __LINE__));
-
 					const std::vector < CJournalEntryPtr > & childs = getJournalEntries();
 
 					while (!childs.empty())
@@ -4655,6 +4697,14 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadGuilds(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CShard::remove : failed to load the Guilds children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM shard ";
 		
@@ -4665,6 +4715,16 @@ namespace RSMGR
 		{
 			if (connection.getAffectedRows() == 1)
 			{
+
+				{
+					// cascading deletion for map child Guilds
+					const std::map < uint32, CGuildPtr > & childs = getGuilds();
+
+					while (!childs.empty())
+					{
+						getGuildsById(childs.begin()->first)->remove(connection);
+					}
+				}
 
 
 				// change the persistant state to 'removed'.
@@ -5183,6 +5243,19 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadCharacters(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CGuild::remove : failed to load the Characters children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadInvites(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CGuild::remove : failed to load the Invites children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM guilds ";
 		
@@ -5196,8 +5269,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child Invites
-					nlassert(loadInvites(connection, __FILE__, __LINE__));
-
 					const std::vector < CGuildInvitePtr > & childs = getInvites();
 
 					while (!childs.empty())
@@ -5209,8 +5280,6 @@ namespace RSMGR
 
 				{
 					// unreference (and update) for vector child Characters
-					nlassert(loadCharacters(connection, __FILE__, __LINE__));
-
 					const std::vector < CCharacterPtr > & childs = getCharacters();
 
 					for (uint i=0; i < childs.size(); ++i)
@@ -7712,6 +7781,19 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadFolderAccess(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CFolder::remove : failed to load the FolderAccess children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadSessions(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CFolder::remove : failed to load the Sessions children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM folder ";
 		
@@ -7725,8 +7807,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child FolderAccess
-					nlassert(loadFolderAccess(connection, __FILE__, __LINE__));
-
 					const std::vector < CFolderAccessPtr > & childs = getFolderAccess();
 
 					while (!childs.empty())
@@ -7738,8 +7818,6 @@ namespace RSMGR
 
 				{
 					// unreference (and update) for vector child Sessions
-					nlassert(loadSessions(connection, __FILE__, __LINE__));
-
 					const std::vector < CSessionPtr > & childs = getSessions();
 
 					for (uint i=0; i < childs.size(); ++i)
@@ -9038,6 +9116,19 @@ namespace RSMGR
 	{
 		nlassert(getPersistentState() == NOPE::os_dirty || getPersistentState() == NOPE::os_clean);
 
+		// load the children the cascade below works on before anything is deleted: a failed load
+		// then leaves the database untouched instead of orphaning the children of a deleted parent
+		if (!loadSessionLogs(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CScenario::remove : failed to load the SessionLogs children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+		if (!loadPlayerRatings(connection, __FILE__, __LINE__))
+		{
+			nlwarning("CScenario::remove : failed to load the PlayerRatings children of object %u, nothing removed", getObjectId());
+			return false;
+		}
+
 		std::string qs;
 		qs = "DELETE FROM scenario ";
 		
@@ -9051,8 +9142,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child SessionLogs
-					nlassert(loadSessionLogs(connection, __FILE__, __LINE__));
-
 					const std::vector < CSessionLogPtr > & childs = getSessionLogs();
 
 					while (!childs.empty())
@@ -9064,8 +9153,6 @@ namespace RSMGR
 
 				{
 					// cascading deletion for vector child PlayerRatings
-					nlassert(loadPlayerRatings(connection, __FILE__, __LINE__));
-
 					const std::vector < CPlayerRatingPtr > & childs = getPlayerRatings();
 
 					while (!childs.empty())

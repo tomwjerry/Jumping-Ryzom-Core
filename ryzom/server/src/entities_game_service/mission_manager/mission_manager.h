@@ -190,11 +190,15 @@ public:
 	/// instanciate a charge mission
 	void instanciateChargeMission(TAIAlias  alias, TAIAlias giver, CGuild * guild );
 	/// instanciate a mission for a specific player 
-	void instanciateMission(CCharacter* user,TAIAlias alias, TAIAlias giver, std::list< CMissionEvent * > & eventList, TAIAlias mainMission = CAIAliasTranslator::Invalid);
+	/// false if the mission was not given (prerequisites, a full journal...); a mission that was given can have ended
+	/// already, by its first actions
+	bool instanciateMission(CCharacter* user,TAIAlias alias, TAIAlias giver, std::list< CMissionEvent * > & eventList, TAIAlias mainMission = CAIAliasTranslator::Invalid);
+	/// a mission loaded with its character is an instance of its template again, and holds its mono mission again
+	void instanciateLoadedMission(CMission * mission);
 	/// deinstanciate a mission From this manager. It doesnt delete it, nor does it remove it from a character
 	void deInstanciateMission(CMission * mission);
 	/// tell the system that a mission was done for the first time
-	void missionDoneOnce( CMissionTemplate* templ );
+	void missionDoneOnce(CMissionTemplate *templ, CMission *done);
 	/// add a timed mission
 	void addTimedMission( CMission * mission );
 	/// add a timed mission
@@ -224,6 +228,10 @@ public:
 	void dynChatChoice( CCharacter * user, const TDataSetRow & botRow,uint8 choice );	
 	/// const access to the template pool
 	const CHashMap< uint,CMissionTemplate* > &getMissionTemplates()	{ return _MissionTemplates;}
+	/// number of reference missions that were kept when the missions were built
+	uint getNbRefMissions() const { return (uint)_RefMissions.size(); }
+	/// number of missions that were refused when the missions were built (the mission log says why)
+	uint getNbRefusedMissions() const { return m_NbRefusedMissions; }
 
 	/// check the place constraints of a mission
 	void checkPlaceConstraints ( CMission* mission);
@@ -308,6 +316,9 @@ private:
 	/// map linking a referenced mission aliases to the real mission alias
 	CHashMap<uint,TAIAlias>					_RefMissions;
 
+	/// missions refused by the constructor: those that could not be built, and the copies and references of such
+	uint m_NbRefusedMissions;
+
 	/// npc groups being escorted. The key is the group alias. The data is the Alias of the mission linked to the group
 	CHashMap<uint,TAIAlias>					_EscortGroups;
 
@@ -381,6 +392,9 @@ inline bool CMissionManager::getEmoteId(const std::string & str, uint32&  emoteI
 
 inline void CMissionManager::addTimedMission( CMission * mission )
 {
+	// A mission is listed once, at its end date: a timer set again, or a mission put in game again, moves it. Listed
+	// twice, it stays at the head of the list once its failure has reset its end date, and tickUpdate fails it forever.
+	removeTimedMission(mission);
 	std::list< CMission* >::iterator it = _TimedMissions.begin();
 	for (; it != _TimedMissions.end(); ++it )
 	{

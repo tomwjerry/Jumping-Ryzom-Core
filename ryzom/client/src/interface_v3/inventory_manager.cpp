@@ -369,7 +369,8 @@ CItemImage &CInventoryManager::getTempItem(uint index)
 CItemImage *CInventoryManager::getHandItem(uint index)
 {
 	nlassert(index < MAX_HANDINV_ENTRIES);
-	if (Hands[index] != 0)
+	// the bag index comes from the database, one based, and its field holds more than the bag
+	if (Hands[index] != 0 && (uint32)Hands[index] <= MAX_BAGINV_ENTRIES)
 		return &Bag[Hands[index]-1];
 	else
 		return nullptr;
@@ -379,8 +380,8 @@ CItemImage *CInventoryManager::getHandItem(uint index)
 CItemImage *CInventoryManager::getEquipItem(uint index)
 {
 	nlassert(index < MAX_EQUIPINV_ENTRIES);
-	if (Equip[index] != 0)
-		return &Bag[Equip[index]];
+	if (Equip[index] != 0 && (uint32)Equip[index] <= MAX_BAGINV_ENTRIES)
+		return &Bag[Equip[index]-1];
 	else
 		return nullptr;
 }
@@ -426,8 +427,8 @@ const CItemImage &CInventoryManager::getServerTempItem(uint index) const
 CItemImage *CInventoryManager::getServerHandItem(uint index)
 {
 	nlassert(index < MAX_HANDINV_ENTRIES);
-	if (ServerHands[index] != 0)
-		return &ServerBag[ServerHands[index]];
+	if (ServerHands[index] != 0 && (uint32)ServerHands[index] <= MAX_BAGINV_ENTRIES)
+		return &ServerBag[ServerHands[index]-1];
 	else
 		return nullptr;
 }
@@ -436,8 +437,8 @@ CItemImage *CInventoryManager::getServerHandItem(uint index)
 CItemImage *CInventoryManager::getServerEquipItem(uint index)
 {
 	nlassert(index < MAX_EQUIPINV_ENTRIES);
-	if (ServerEquip[index] != 0)
-		return &ServerBag[ServerEquip[index]];
+	if (ServerEquip[index] != 0 && (uint32)ServerEquip[index] <= MAX_BAGINV_ENTRIES)
+		return &ServerBag[ServerEquip[index]-1];
 	else
 		return nullptr;
 }
@@ -1163,6 +1164,19 @@ void CInventoryManager::unequip(const std::string &invPath)
 	}
 }
 
+void CInventoryManager::onUpdateEquipHands()
+{
+	// update hands slots after initial BAG inventory has received
+	CCDBNodeLeaf *pNL;
+	pNL = NLGUI::CDBManager::getInstance()->getDbProp(LOCAL_INVENTORY ":HAND:0:INDEX_IN_BAG", false);
+	if (pNL && pNL->getValue32() != 0)
+		_DBEquipObs.update(pNL);
+
+	pNL = NLGUI::CDBManager::getInstance()->getDbProp(LOCAL_INVENTORY ":HAND:1:INDEX_IN_BAG", false);
+	if (pNL && pNL->getValue32() != 0)
+		_DBEquipObs.update(pNL);
+}
+
 
 // ***************************************************************************
 // Observer on DB equipment branch
@@ -1319,7 +1333,11 @@ void CInventoryManager::CDBEquipObs::update(ICDBNode* node)
 			// If incompatible -> remove
 			if (!getInventory().isLeftHandItemCompatibleWithRightHandItem(leftSheet, rightSheet, lastRightSheet))
 			{
-				pCSLeftHand->setSheet("");
+				// the client's own unequips have taken the left item off by now; still worn, it is the server that emptied
+				// the right hand (an item destroyed or dropped from it) and kept the left one, which only the client rule
+				// refuses: keep showing it, or it stays worn but hidden, out of reach of the hands bar
+				if (leftSheet == 0)
+					pCSLeftHand->setSheet("");
 			}
 			// WORKAROUND: useful when an item is destroyed before it is unequipped (clean the left hand)
 			if ((leftSheet == 0) && (rightSheet == 0))

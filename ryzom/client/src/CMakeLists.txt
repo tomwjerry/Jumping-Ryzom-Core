@@ -241,8 +241,7 @@ IF(WITH_RYZOM_CLIENT)
   ENDIF()
 
   IF(WITH_MSQUIC)
-    TARGET_INCLUDE_DIRECTORIES(ryzom_client PRIVATE ${msquic_INCLUDE_DIRS})
-    TARGET_LINK_LIBRARIES(ryzom_client PRIVATE ${msquic_LIBRARIES})
+    TARGET_LINK_LIBRARIES(ryzom_client PRIVATE msquic::msquic)
   ENDIF()
 
   TARGET_COMPILE_DEFINITIONS(ryzom_client PRIVATE ${LUABIND_DEFINITIONS})
@@ -258,6 +257,11 @@ IF(WITH_RYZOM_CLIENT)
     ELSEIF(NOT APPLE)
       SET_TARGET_PROPERTIES(ryzom_client PROPERTIES DEBUG_POSTFIX "_dev" RELEASE_POSTFIX "_dev")
     ENDIF()
+  ENDIF()
+
+  IF(WITH_RYZOM_CLIENT_CTRL)
+    # the control endpoint is in every build that is not final; a final one has it only with this
+    TARGET_COMPILE_DEFINITIONS(ryzom_client PRIVATE RYZOM_CLIENT_CTRL=1)
   ENDIF()
 
   IF(WITH_RYZOM_CLIENT_UAC)

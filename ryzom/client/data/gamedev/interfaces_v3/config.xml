@@ -1682,6 +1682,7 @@ This MUST follow the Enum MISSION_DESC::TIconId
 <variable entry="UI:SAVE:SHOW_CLOCK" type="bool" value="false" />
 <variable entry="UI:SAVE:SHOW_CLOCK_12H" type="bool" value="false" />
 <variable entry="UI:SAVE:SHOW_RETICLE" type="bool" value="true" />
+<variable entry="UI:SAVE:RADAR:USE_CAMERA" type="bool" value="false" />
 <variable entry="UI:VARIABLES:MISSION_SELECTED_PREV_SESSION" type="sint32" value="-1" />
 
 <!-- set to true if the current header that called a menu was a popup container -->
@@ -1728,6 +1729,9 @@ This MUST follow the Enum MISSION_DESC::TIconId
 
 <variable entry="UI:SAVE:USER_CHAR_FADE" type="bool" value="false" />
 <variable entry="UI:SAVE:USER_CHAR_OPA_MIN" type="sint32" value="160" />
+
+<!-- The light of the player character (toggle_light) is on or off as it was left -->
+<variable entry="UI:SAVE:PLAYER_LIGHT" type="bool" value="false" />
 
 <variable entry="UI:SAVE:DAY_COLOR" type="rgba" value="255 255 255 255" />
 <variable entry="UI:SAVE:NIGHT_COLOR" type="rgba" value="255 255 255 255" />
@@ -1918,7 +1922,6 @@ This MUST follow the Enum MISSION_DESC::TIconId
 <variable entry="UI:VARIABLES:ISACTIVE:TEAM_LIST" type="sint32" value="0" />
 <variable entry="UI:VARIABLES:ISACTIVE:CONTACT_LIST" type="sint32" value="0" />
 <variable entry="UI:VARIABLES:ISACTIVE:MAILBOX" type="sint32" value="0" />
-<variable entry="UI:VARIABLES:ISACTIVE:WEBIG" type="sint32" value="0" />
 <variable entry="UI:VARIABLES:ISACTIVE:CHAT_GROUP" type="sint32" value="0" />
 
 <variable entry="UI:SAVE:ISDETACHED:MAIN_CHAT" type="sint32" value="0" />
@@ -1998,6 +2001,9 @@ This MUST follow the Enum MISSION_DESC::TIconId
 <variable type="float" entry="UI:VARIABLES:SERVERSTATE" />
 
 <variable type="bool" entry="UI:VARIABLES:CONNECTION_QUALITY" />
+
+<!-- What the connection to the server goes over: 0 not connected, 1 UDP, 2 QUIC datagrams, 3 QUIC datagrams and streams (CNetManager::update) -->
+<variable type="sint32" entry="UI:VARIABLES:CONNECTION_TRANSPORT" value="0" />
 
 <!-- ***************************** -->
 <!-- *  COMMON DEFINE COLORS     * -->

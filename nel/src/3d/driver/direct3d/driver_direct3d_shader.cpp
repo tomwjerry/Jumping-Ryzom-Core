@@ -348,6 +348,7 @@ HRESULT CDriverD3D::SetVertexShaderConstantI(UINT StartRegister, CONST INT* pCon
 CShaderDrvInfosD3D::CShaderDrvInfosD3D(CDriverD3D *drv, ItShaderDrvInfoPtrList it) : IShaderDrvInfos(drv, it)
 {
 	H_AUTO_D3D(CShaderDrvInfosD3D_CShaderDrvInfosD3D)
+	Effect = NULL;
 	Validated = false;
 }
 
@@ -356,7 +357,9 @@ CShaderDrvInfosD3D::CShaderDrvInfosD3D(CDriverD3D *drv, ItShaderDrvInfoPtrList i
 CShaderDrvInfosD3D::~CShaderDrvInfosD3D()
 {
 	H_AUTO_D3D(CShaderDrvInfosD3D_CShaderDrvInfosD3DDtor)
-	Effect->Release();
+	// no effect when it could not be created
+	if (Effect)
+		Effect->Release();
 }
 
 // ***************************************************************************
@@ -365,6 +368,10 @@ bool CDriverD3D::validateShader(CD3DShaderFX *shader)
 {
 	H_AUTO_D3D(CDriverD3D_validateShader)
 	CShaderDrvInfosD3D *shaderInfo = static_cast<CShaderDrvInfosD3D*>((IShaderDrvInfos*)shader->_DrvInfo);
+
+	// a shader whose effect could not be created
+	if (!shaderInfo || !shaderInfo->Effect)
+		return false;
 
 	if (!shaderInfo->Validated)
 	{
@@ -450,10 +457,13 @@ bool CDriverD3D::activeShader(CD3DShaderFX *shd)
 		}
 
 		// Assemble the shader
-		LPD3DXBUFFER pErrorMsgs;
+		LPD3DXBUFFER pErrorMsgs = NULL;
 		HRESULT hr = D3DXCreateEffect(_DeviceInterface, shd->getText(), (UINT)strlen(shd->getText())+1, NULL, NULL, 0, NULL, &(shaderInfo->Effect), &pErrorMsgs);
 		if (hr == D3D_OK)
 		{
+			if (pErrorMsgs)
+				pErrorMsgs->Release();
+
 			// Get the texture handle
 			uint i;
 			for (i=0; i<CShaderDrvInfosD3D::MaxShaderTexture; i++)
@@ -472,7 +482,12 @@ bool CDriverD3D::activeShader(CD3DShaderFX *shd)
 		{
 			nlwarning ("Can't create shader '%s' (0x%x):", shd->getName(), hr);
 			if (pErrorMsgs)
-				nlwarning ((const char*)pErrorMsgs->GetBufferPointer());
+			{
+				nlwarning ("%s", (const char*)pErrorMsgs->GetBufferPointer());
+				pErrorMsgs->Release();
+			}
+			// The shader stays without an effect: it is not created again, and every later activeShader fails
+			shaderInfo->Effect = NULL;
 			shd->_ShaderChanged = false;
 			_CurrentShader = NULL;
 			return false;
@@ -482,6 +497,17 @@ bool CDriverD3D::activeShader(CD3DShaderFX *shd)
 		shd->_ShaderChanged = false;
 	}
 
+	// A shader whose effect could not be created is never the current one
+	if (shd)
+	{
+		CShaderDrvInfosD3D *shaderInfo = static_cast<CShaderDrvInfosD3D*>((IShaderDrvInfos*)shd->_DrvInfo);
+		if (!shaderInfo || !shaderInfo->Effect)
+		{
+			_CurrentShader = NULL;
+			return false;
+		}
+	}
+
 	// Set the shader
 	_CurrentShader = shd;
 
@@ -489,16 +515,17 @@ bool CDriverD3D::activeShader(CD3DShaderFX *shd)
 }
 
 
-static void setFX(CD3DShaderFX &s, const char *name, const char *prog, CDriverD3D *drv)
+static bool setFX(CD3DShaderFX &s, const char *name, const char *prog, CDriverD3D *drv)
 {
 	H_AUTO_D3D(setFX)
 
 	s.setName(name);
 	s.setText(prog);
-	nlverify (drv->activeShader (&s));
+	return drv->activeShader (&s);
 }
 
-#define setFx(a,b,c) { setFX(a, b, c, this); }
+// allOk is the result of the function that sets the effects up
+#define setFx(a,b,c) { if (!setFX(a, b, c, this)) allOk = false; }
 
 static const char *CloudFx =  
 "																	\n\
@@ -3239,9 +3266,9 @@ technique technique_water_no_diffuse_1_1							\n\
 
 // Calculated reflectivity variants of the water effects: the ps_2_0
 // technique derives the blend alpha from the per-vertex reflectivity base
-// (TEXCOORD2.z, the shape's stylized fresnel) boosted by the reflection's
-// gamma-space luma — reproducing the original assets' luminance-derived
-// envmap alpha. The ps_1_x techniques are verbatim copies (flat reflection
+// (TEXCOORD2.z, the shape's stylized fresnel) boosted by the square of the
+// reflection's gamma-space luma (see CWaterVertexWriter). The ps_1_x
+// techniques are verbatim copies (flat reflection
 // alpha fallback). ps_2_0 shaders compiled from shaders/water_fp.cg with
 // -DUSE_CALC_REFLECTIVITY.
 
@@ -3258,7 +3285,7 @@ float  scalarFloat0; // bump scale for 1_1 version					\n\
 																	\n\
 pixelshader water_calc_diffuse_2_0 = asm							\n\
 {																	\n\
-	// calculated reflectivity: alpha = lerp(t2.z, 1, luma(reflection))	\n\
+	// calculated reflectivity: alpha = lerp(t2.z, 1, luma(reflection)^2)	\n\
 	ps_2_0;															\n\
 	dcl_2d s0;														\n\
 	dcl_2d s1;														\n\
@@ -3279,6 +3306,7 @@ pixelshader water_calc_diffuse_2_0 = asm							\n\
 	add r0.xy, r0, t2;												\n\
 	texld r3, r0, s2;												\n\
 	dp3 r0.x, r3, c2;												\n\
+	mul r0.x, r0.x, r0.x;												\n\
 	mad r3.w, r0.x, r1.x, t2.z;										\n\
 	mul r0, r3, r2;													\n\
 	mov oC0, r0;													\n\
@@ -3367,7 +3395,7 @@ float  scalarFloat0; // bump scale for 1_1 version					\n\
 																	\n\
 pixelshader water_calc_no_diffuse_2_0 = asm						\n\
 {																	\n\
-	// calculated reflectivity: alpha = lerp(t2.z, 1, luma(reflection))	\n\
+	// calculated reflectivity: alpha = lerp(t2.z, 1, luma(reflection)^2)	\n\
 	ps_2_0;															\n\
 	dcl_2d s0;														\n\
 	dcl_2d s1;														\n\
@@ -3385,6 +3413,7 @@ pixelshader water_calc_no_diffuse_2_0 = asm						\n\
 	add r0.xy, r0, t2;												\n\
 	texld r2, r0, s2;												\n\
 	dp3 r0.x, r2, c2;												\n\
+	mul r0.x, r0.x, r0.x;												\n\
 	mad r2.w, r0.x, r1.x, t2.z;										\n\
 	mov oC0, r2;													\n\
 };																	\n\
@@ -3457,9 +3486,11 @@ technique technique_water_calc_no_diffuse_1_1							\n\
 
 
 
-void CDriverD3D::initInternalShaders()
+bool CDriverD3D::initInternalShaders()
 {
 	H_AUTO_D3D(CDriverD3D_initInternalShaders)
+	// every effect is tried, so that the log names each one that fails
+	bool allOk = true;
 	setFx(_ShaderLightmap0,"lightmap0Fx", Lightmap0Fx);
 	setFx(_ShaderLightmap1,"lightmap1Fx", Lightmap1Fx);
 	setFx(_ShaderLightmap2,"lightmap2Fx", Lightmap2Fx);
@@ -3485,6 +3516,7 @@ void CDriverD3D::initInternalShaders()
 	setFx(_ShaderWaterDiffuse, "water_diffuseFx", Water_diffuseFx);
 	setFx(_ShaderWaterCalcNoDiffuse,"water_calc_no_diffuseFx", Water_calc_no_diffuseFx);
 	setFx(_ShaderWaterCalcDiffuse, "water_calc_diffuseFx", Water_calc_diffuseFx);
+	return allOk;
 }
 
 

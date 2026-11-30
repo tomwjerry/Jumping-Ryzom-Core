@@ -315,6 +315,8 @@ public:
 	float eyesHeight();
 	/// Set Eyes Height.
 	inline void eyesHeight(float h) {_EyesHeight = h;}
+	/// The eyes height on a mount, where EyesHeight is the one on foot (before the scale of the character).
+	static float mountEyesHeight() {return 2.5f;}
 
 	/// Head Pitch methods
 	void	setHeadPitch(double hp);
@@ -361,11 +363,17 @@ public:
 
 	void updateVisualDisplay();
 
+	/// Body parts that finished loading are shown: apply the visibility of the view again (first person view).
+	virtual void onInstancesLoaded() NL_OVERRIDE;
+
 	/// Return 'true' is an attack animation is currently playing.
 	bool isAttacking() const {return _AnimAttackOn;}
 
-	/// Show/Hide the user light.
+	/// Show/Hide the user light. The state is kept with the interface of the character (UI:SAVE:PLAYER_LIGHT).
 	void light();
+
+	/// Give the user light its saved state. The light is made when it is on and there is a skeleton to carry it.
+	void updateLight();
 
 	/// Display dmg/heal numbers above the head.
 	virtual void displayModifiers() NL_OVERRIDE;
@@ -567,6 +575,8 @@ protected:
 	/// Velocity : Front and Lateral
 	float						_FrontVelocity;
 	float						_LateralVelocity;
+	/// Horizontal speed of the last PACS move, reported as the user speed in internal view
+	double						_FinalPacsSpeed;
 	/// Speed adjustement from gpms
 	float						_SpeedServerAdjust;
 	/// Head Pitch
@@ -635,6 +645,14 @@ protected:
 		virtual void update(NLMISC::ICDBNode* node) NL_OVERRIDE;
 	};
 	CInvisibleObserver			_InvisibleObs;
+
+	/// Applies the saved state of the user light when it changes: another interface file is loaded, the interface is reset
+	class CLightObserver : public NLMISC::ICDBNode::IPropertyObserver
+	{
+	public:
+		virtual void update(NLMISC::ICDBNode *node) NL_OVERRIDE;
+	};
+	CLightObserver m_LightObs;
 
 	/// Fame observer
 	class CFameObserver : public NLMISC::ICDBNode::IPropertyObserver

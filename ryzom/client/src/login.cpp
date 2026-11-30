@@ -69,6 +69,8 @@
 #include "user_agent.h"
 
 #include "main_loop_debug.h"
+#include "client_ctrl.h"
+#include "window_desktop.h"
 
 void ConnectToShard();
 
@@ -158,13 +160,23 @@ uint32 TotalPatchSize;
 
 CLoginStateMachine LoginSM;
 
+// Time limits, in seconds, of the login and create account requests. They run on the main thread, so a host that does
+// not answer must not hold the login screen for minutes. The request limit leaves room for the login script's own
+// waits on the login service and the shard unifier (a connection and a read of 10 s for each, 40 s at worst), so
+// that its error message reaches the player.
+static const uint s_LoginConnectTimeout = 10;
+static const uint s_LoginRequestTimeout = 60;
+
 // TODO : nico : put this in an external file, this way it isn't included by the background downloader
 #ifndef RY_BG_DOWNLOADER
 
 bool CStartupHttpClient::connectToLogin()
 {
-	return connect(ClientCfg.ConfigFile.getVar("StartupHost").asString(0))
-		&& verifyServer(ClientCfg.ConfigFile.getVar("StartupVerify").asBool(0));
+	if (!connect(ClientCfg.ConfigFile.getVar("StartupHost").asString(0)))
+		return false;
+
+	setTimeout(s_LoginConnectTimeout, s_LoginRequestTimeout);
+	return verifyServer(ClientCfg.ConfigFile.getVar("StartupVerify").asBool(0));
 }
 
 CStartupHttpClient HttpClient;
@@ -459,7 +471,11 @@ void loginMainLoop()
 			nlSleep(ClientCfg.Sleep);
 		}
 		// Display
+		ClientCtrl::beforeSwap();
 		Driver->swapBuffers();
+
+		// This screen needs no more frames than a display shows
+		limitOutgameFrameRate();
 
 //		sint32 screen = NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->getValue32();
 		if (LoginSM.getCurrentState() == CLoginStateMachine::st_check_patch)
@@ -500,7 +516,8 @@ void loginMainLoop()
 						if (!windowBlinkDone)
 						{
 							bgDownloader.hideDownloader();
-							ShowWindow (hWnd, SW_RESTORE);
+							// not activated on another virtual desktop (WindowDesktop)
+							ShowWindow (hWnd, WindowDesktop::isRequested() ? SW_SHOWNOACTIVATE : SW_RESTORE);
 							windowBlinkDone = true;
 						}
 
@@ -836,6 +853,10 @@ void initLoginScreen()
 	loginOK = false;
 }
 
+// Login with LoginLogin / LoginPassword. On failure the error is shown and ev_bad_login is pushed; on success the
+// caller pushes ev_login_ok once it is ready to go on (auto login first selects the shard in legacy mode).
+static bool tryLogin(bool vanishScreen);
+
 void initAutoLogin()
 {
 	CInterfaceManager *pIM = CInterfaceManager::getInstance();
@@ -843,7 +864,10 @@ void initAutoLogin()
 	CGroupEditBox *pGEBPwd = dynamic_cast<CGroupEditBox*>(CWidgetManager::getInstance()->getElementFromId(CTRL_EDITBOX_PASSWORD));
 	pGEBLog->setInputString(LoginLogin);
 	pGEBPwd->setInputString(LoginPassword);
-	CAHManager::getInstance()->runActionHandler("on_login", nullptr, "");
+
+	// a failed login shows the error and pushes ev_bad_login, the state machine returns to the login screen
+	if (!tryLogin(true))
+		return;
 
 	if (ClientCfg.R2Mode)
 	{
@@ -930,6 +954,7 @@ void initAltLogin()
 bool login()
 {
 	CLoginProgressPostThread::getInstance().step(CLoginStep(LoginStep_LoginScreen, "login_step_login_screen"));
+	ClientCtrl::setPhase("login");
 
 	CInterfaceManager *pIM = CInterfaceManager::getInstance();
 	CPatchManager *pPM = CPatchManager::getInstance();
@@ -946,8 +971,6 @@ bool login()
 	Driver->showCursor (false);
 	SetMouseFreeLook ();
 	SetMouseCursor (false);
-	SetMouseSpeed (ClientCfg.CursorSpeed);
-	SetMouseAcceleration (ClientCfg.CursorAcceleration);
 	SetMousePosFirstTime = true;
 	InitMouseWithCursor (ClientCfg.HardwareCursor && !StereoDisplayAttached);
 
@@ -1236,7 +1259,7 @@ void initShardDisplay()
 
 // ***************************************************************************
 
-void onlogin(bool vanishScreen = true)
+static bool tryLogin(bool vanishScreen)
 {
 	CInterfaceManager *pIM = CInterfaceManager::getInstance();
 
@@ -1254,113 +1277,8 @@ void onlogin(bool vanishScreen = true)
 		NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->setValue32(-1);
 
 	// Check the login/pass
-
-	// main menu page for r2mode
 	string res = checkLogin(LoginLogin, LoginPassword, ClientApp, LoginCustomParameters);
-	if (res.empty())
-	{
-		// if not in auto login, push login ok event
-		if (LoginSM.getCurrentState() != CLoginStateMachine::st_auto_login)
-			LoginSM.pushEvent(CLoginStateMachine::ev_login_ok);
-
-		return;
-		// Ok there is something ! Display next window
-
-		if (ClientCfg.R2Mode)
-		{
-//			if (ClientCfg.PatchWanted)
-//			{
-//				// start the patching system
-//				CPatchManager *pPM = CPatchManager::getInstance();
-//
-//				pPM->init(R2PatchURLs, R2BackupPatchURL, R2ServerVersion);
-//
-//				pPM->startCheckThread();
-//				NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->setValue32(UI_VARIABLES_SCREEN_CHECKING);
-//			}
-//			else
-//			{
-//				// go directly to web browser
-//				NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->setValue32(UI_VARIABLES_SCREEN_WEBSTART);
-//
-//				CInterfaceManager *pIM = CInterfaceManager::getInstance();
-//				// start the browser
-//				CGroupHTML *pGH = dynamic_cast<CGroupHTML*>(CWidgetManager::getInstance()->getElementFromId(GROUP_BROWSER));
-//
-//				pGH->browse(RingMainURL.c_str());
-//			}
-//			return;
-		}
-		else
-		{
-//			NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->setValue32(UI_VARIABLES_SCREEN_SHARDDISP);
-		}
-
-//		CInterfaceGroup *pList = dynamic_cast<CInterfaceGroup*>(CWidgetManager::getInstance()->getElementFromId(GROUP_LIST_SHARD));
-//		if (pList == NULL)
-//		{
-//			nlwarning("element "GROUP_LIST_SHARD" not found probably bad login_main.xml");
-//			return;
-//		}
-//		/* // To test more servers
-//		for (uint fff = 0; fff < 20; ++fff)
-//		{
-//			CShard s (	toString("%05d",fff), fff%3, fff+32, toString("%s%d","pipo",fff),
-//						32*fff%46546, "32.32.32.32", "http://www.ryzom.com" );
-//			Shards.push_back(s);
-//		}*/
-//
-//		CInterfaceGroup *pPrevLine = NULL;
-//		for(uint i = 0; i < Shards.size(); i++)
-//		{
-//			vector< pair < string, string > > params;
-//			params.clear();
-//			params.push_back(pair<string,string>("id", "s"+toString(i)));
-//			if (i>0)
-//				params.push_back(pair<string,string>("posref", "BL TL"));
-//
-//			CInterfaceGroup *pNewLine =pIM->createGroupInstance("t_shard", GROUP_LIST_SHARD, params);
-//			if (pNewLine != NULL)
-//			{
-//				CViewText *pVT = dynamic_cast<CViewText*>(pNewLine->getView("name"));
-//				if (pVT != NULL) pVT->setText(Shards[i].Name);
-//
-//				pVT = dynamic_cast<CViewText*>(pNewLine->getView("version"));
-//				if (pVT != NULL) pVT->setText(Shards[i].Version);
-//
-//				CViewBase *pVBon = pNewLine->getView("online");
-//				CViewBase *pVBoff = pNewLine->getView("offline");
-//				if ((pVBon != NULL) && (pVBoff != NULL))
-//				{
-//					pVBon->setActive (Shards[i].Online);
-//					pVBoff->setActive (!Shards[i].Online);
-//				}
-//
-//				pVT = dynamic_cast<CViewText*>(pNewLine->getView("nbplayer"));
-//				if (pVT != NULL) pVT->setText(toString(Shards[i].NbPlayers));
-//
-//
-//				// Add to the list
-//				pNewLine->setParent(pList);
-//				pNewLine->setParentSize(pList);
-//				pNewLine->setParentPos(pPrevLine);
-//				pList->addGroup(pNewLine);
-//
-//				pPrevLine = pNewLine;
-//			}
-//		}
-//		// UI Patch
-//		if (!Shards.empty())
-//		{
-//			CCtrlButton *pCB = dynamic_cast<CCtrlButton*>(CWidgetManager::getInstance()->getElementFromId(GROUP_LIST_SHARD ":s0:but"));
-//			if (pCB != NULL)
-//				pCB->setPushed(true);
-//			CAHManager::getInstance()->runActionHandler (pCB->getActionOnLeftClick(), pCB, pCB->getParamsOnLeftClick());
-//
-//		}
-//		pList->invalidateCoords();
-	}
-	else
+	if (!res.empty())
 	{
 		// close the socket in case of error
 		HttpClient.disconnect();
@@ -1368,14 +1286,17 @@ void onlogin(bool vanishScreen = true)
 		pIM->messageBoxWithHelp("Error : " + res, "ui:login");
 
 		LoginSM.pushEvent(CLoginStateMachine::ev_bad_login);
-//		NLGUI::CDBManager::getInstance()->getDbProp("UI:VARIABLES:SCREEN")->setValue32(UI_VARIABLES_SCREEN_CHECKPASS);
-//
-//		if (LoginLogin.empty())
-//			CAHManager::getInstance()->runActionHandler("set_keyboard_focus", NULL, "target=" CTRL_EDITBOX_LOGIN "|select_all=false");
-//		else
-//			CAHManager::getInstance()->runActionHandler("set_keyboard_focus", NULL, "target=" CTRL_EDITBOX_PASSWORD "|select_all=false");
-
+		return false;
 	}
+	return true;
+}
+
+// ***************************************************************************
+
+void onlogin(bool vanishScreen = true)
+{
+	if (tryLogin(vanishScreen))
+		LoginSM.pushEvent(CLoginStateMachine::ev_login_ok);
 }
 
 class CAHOnLogin : public IActionHandler
@@ -1412,7 +1333,11 @@ class CAHOnGameConfiguration : public IActionHandler
 
 		static string Configurator = "ryzom_configuration_rd.exe";
 
-		if (CFile::fileExists (Configurator))
+		if (!CFile::fileExists (Configurator))
+		{
+			nlwarning("<CAHOnGameConfiguration::execute> can't find ryzom configurator : %s",Configurator.c_str());
+		}
+		else if (WindowDesktop::mayOpen("the configurator"))
 		{
 			// launch the ryzom configurator
 			launchProgram(Configurator, "");
@@ -1420,10 +1345,6 @@ class CAHOnGameConfiguration : public IActionHandler
 			loginOK = false;
 
 			LoginSM.pushEvent(CLoginStateMachine::ev_quit);
-		}
-		else
-		{
-			nlwarning("<CAHOnGameConfiguration::execute> can't find ryzom configurator : %s",Configurator.c_str());
 		}
 	}
 };
@@ -2016,9 +1937,12 @@ class CAHOpenURL : public IActionHandler
 				url += LoginCustomParameters;
 		}
 
-		openURL(url);
+		if (WindowDesktop::mayOpen("a browser for " + url))
+		{
+			openURL(url);
 
-		nlinfo("openURL %s", url.c_str());
+			nlinfo("openURL %s", url.c_str());
+		}
 	}
 };
 REGISTER_ACTION_HANDLER (CAHOpenURL, "open_url");
@@ -2052,9 +1976,13 @@ class CAHInitResLod : public IActionHandler
 		// If the client is in windowed mode, still in windowed mode and do not change anything
 		if (ClientCfg.Windowed)
 			CurrentMode = 0;
-		// If we have not found the mode so it can be an error or machine change, so propose the first available
+		// The configured mode is not in the list (a mode the list leaves out, another machine): it is listed
+		// as it is, so that leaving this screen keeps the configuration unless the player picks another mode
 		else if (CurrentMode == -1)
+		{
+			StringModeList.insert(StringModeList.begin() + 1, toString(ClientCfg.Width) + " x " + toString(ClientCfg.Height));
 			CurrentMode = 1;
+		}
 		// We inserted 'Windowed' as first mode, so index needs to move too
 		else
 			++CurrentMode;
@@ -2221,6 +2149,13 @@ class CAHUninitResLod : public IActionHandler
 		// If the mode requested is a windowed mode do nothnig
 		if (CurrentMode == 0)
 		{
+			if (!ClientCfg.Windowed)
+			{
+				// leaving fullscreen: the size of the screen is no size for a window
+				getWindowSizeLeavingFullscreen(ClientCfg.Width, ClientCfg.Height);
+				ClientCfg.writeInt("Width", ClientCfg.Width);
+				ClientCfg.writeInt("Height", ClientCfg.Height);
+			}
 			ClientCfg.Windowed = true;
 			ClientCfg.writeBool("FullScreen", false);
 		}
@@ -2265,7 +2200,7 @@ class CAHUninitResLod : public IActionHandler
 
 		// **** Save the config
 		if (ClientCfg.SaveConfig)
-			ClientCfg.ConfigFile.save ();
+			ClientCfg.saveConfigFile ();
 		ClientCfg.IsInvalidated = true;
 	}
 };
@@ -2425,6 +2360,7 @@ bool initCreateAccount()
 			nlwarning("Can't connect");
 			return false;
 		}
+		CurlHttpClient.setTimeout(s_LoginConnectTimeout, s_LoginRequestTimeout);
 
 		std::string lang = ClientCfg.LanguageCode;
 		if(lang=="wk") lang = "uk";
@@ -2440,7 +2376,7 @@ bool initCreateAccount()
 		{
 			string errorMessage("Can't send (error code 60)");
 			errorMessageBox(errorMessage);
-			nlwarning(errorMessage.c_str());
+			nlwarning("%s", errorMessage.c_str());
 			return false;
 		}
 
@@ -2449,7 +2385,7 @@ bool initCreateAccount()
 		{
 			string errorMessage("Can't receive (error code 61)");
 			errorMessageBox(errorMessage);
-			nlwarning(errorMessage.c_str());
+			nlwarning("%s", errorMessage.c_str());
 			return false;
 		}
 
@@ -2457,7 +2393,7 @@ bool initCreateAccount()
 		{
 			string errorMessage("Empty result (error code 13)");
 			errorMessageBox(errorMessage);
-			nlwarning(errorMessage.c_str());
+			nlwarning("%s", errorMessage.c_str());
 			return false;
 		}
 
@@ -2616,9 +2552,10 @@ class CAHOnCreateAccountSubmit : public IActionHandler
 			{
 				string errorMessage("Can't connect");
 				errorMessageBox(errorMessage);
-				nlwarning(errorMessage.c_str());
+				nlwarning("%s", errorMessage.c_str());
 				return;
 			}
+			CurlHttpClient.setTimeout(s_LoginConnectTimeout, s_LoginRequestTimeout);
 
 			std::string params = "Username=" + results[0] + "&Password=" + results[1]
 				+ "&ConfirmPass=" + results[2] + "&Email=" + results[3];
@@ -2643,7 +2580,7 @@ class CAHOnCreateAccountSubmit : public IActionHandler
 			{
 				string errorMessage("Can't send (error code 60)");
 				errorMessageBox(errorMessage);
-				nlwarning(errorMessage.c_str());
+				nlwarning("%s", errorMessage.c_str());
 				return;
 			}
 
@@ -2652,7 +2589,7 @@ class CAHOnCreateAccountSubmit : public IActionHandler
 			{
 				string errorMessage("Can't receive (error code 61)");
 				errorMessageBox(errorMessage);
-				nlwarning(errorMessage.c_str());
+				nlwarning("%s", errorMessage.c_str());
 				return;
 			}
 
@@ -2660,7 +2597,7 @@ class CAHOnCreateAccountSubmit : public IActionHandler
 			{
 				string errorMessage("Empty result (error code 13)");
 				errorMessageBox(errorMessage);
-				nlwarning(errorMessage.c_str());
+				nlwarning("%s", errorMessage.c_str());
 				return;
 			}
 

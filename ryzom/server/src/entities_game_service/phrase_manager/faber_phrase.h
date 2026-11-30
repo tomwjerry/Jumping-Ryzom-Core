@@ -93,6 +93,8 @@ public:
 	
 	// get recommended skill for use item
 	inline uint32 getRecommendedSkill() const { return _Recommended; }
+	// recommended skill before the wearing equipment penalty, the level the stanza's option bricks were bought at
+	inline uint32 getNominalRecommendedSkill() const { return m_NominalRecommended; }
 
 	// item stats modifiers
 	inline sint16 getMBOQuality() const { return _MBOQuality; }
@@ -125,6 +127,7 @@ public:
 	inline void setSystemCraftedItem( CGameItemPtr item ) { _CraftedItem = item; }
 
 private:
+	// clang-format off
 	// Faber action
 	IFaberAction *				_FaberAction;
 
@@ -150,6 +153,8 @@ private:
 
 	// recommended wanted
 	uint32						_Recommended;
+	// recommended wanted, before the wearing equipment penalty
+	uint32						m_NominalRecommended;
 
 	// stats modifiers on item
 	sint16						_MBOQuality;
@@ -178,6 +183,7 @@ private:
 	float						_MBODefensiveAfflictionPowerFactor;
 	
 	CGameItemPtr				_CraftedItem; // only for internal use for system craft, no persistant pointers
+	// clang-format on
 };
 
 #endif // RYZOM_FABER_PHRASE_H
