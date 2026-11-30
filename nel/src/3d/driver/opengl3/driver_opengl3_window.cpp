@@ -73,6 +73,16 @@ namespace NL3D {
 namespace NLDRIVERGL3 {
 
 #ifdef NL_OS_WINDOWS
+// The window class of the driver, a name of its own: the legacy OpenGL driver registers "NLClass" for the same
+// module instance (the executable), and two drivers can be loaded in one process
+#ifdef USE_OPENGLES3
+static const wchar_t *s_WindowClassName = L"NLClassGLES3";
+#else
+static const wchar_t *s_WindowClassName = L"NLClassGL3";
+#endif
+#endif
+
+#ifdef NL_OS_WINDOWS
 
 bool GlWndProc(CDriverGL3 *driver, HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -388,6 +398,7 @@ bool CDriverGL3::init(uintptr_t windowIcon, emptyProc exitFunc)
 	if (!_Registered)
 	{
 		memset(&wc,0,sizeof(wc));
+		// clang-format off
 		wc.style			= CS_HREDRAW | CS_VREDRAW ;//| CS_DBLCLKS;
 		wc.lpfnWndProc		= (WNDPROC)WndProc;
 		wc.cbClsExtra		= 0;
@@ -396,8 +407,9 @@ bool CDriverGL3::init(uintptr_t windowIcon, emptyProc exitFunc)
 		wc.hIcon			= (HICON)windowIcon;
 		wc.hCursor			= _DefaultCursor;
 		wc.hbrBackground	= WHITE_BRUSH;
-		wc.lpszClassName	= L"NLClass";
+		wc.lpszClassName	= s_WindowClassName;
 		wc.lpszMenuName		= NULL;
+		// clang-format on
 		if (!RegisterClassW(&wc))
 		{
 			return false;
@@ -531,9 +543,9 @@ bool CDriverGL3::unInit()
 	}
 #endif
 
-	if (_Registered && !UnregisterClassW(L"NLClass", GetModuleHandle(NULL)))
+	if (_Registered && !UnregisterClassW(s_WindowClassName, GetModuleHandle(NULL)))
 	{
-		nlwarning("Can't unregister NLClass");
+		nlwarning("Can't unregister the window class %ls", s_WindowClassName);
 	}
 	_Registered = 0;
 
@@ -1618,8 +1630,8 @@ bool CDriverGL3::createWindow(const GfxMode &mode)
 		pos = 0;
 		hwndParent = NULL;
 	}
-	window = CreateWindowW(L"NLClass", L"NeL Window", dwStyle,
-		pos, pos, mode.Width, mode.Height, hwndParent, NULL, GetModuleHandle(NULL), NULL);
+	window = CreateWindowW(s_WindowClassName, L"NeL Window", dwStyle,
+	    pos, pos, mode.Width, mode.Height, hwndParent, NULL, GetModuleHandle(NULL), NULL);
 
 	if (window == EmptyWindow)
 	{
@@ -1801,7 +1813,8 @@ bool CDriverGL3::destroyWindow()
 	if (_hDC)
 		wglMakeCurrent(_hDC, NULL);
 
-	if (_DestroyWindow && _hRC)
+	// the context is the driver's own, also on a window of the application
+	if (_hRC)
 	{
 		wglDeleteContext(_hRC);
 		_hRC = NULL;
@@ -2980,10 +2993,13 @@ bool CDriverGL3::createContext()
 			_hRC = NULL;
 		}
 		nldebug("Create OpenGL context for Core 3.30 profile");
+		// a debug context for IDriver::DiagnosticDebugOutput: some implementations (AMD's) give the
+		// details of their debug messages only in one
 		int attribList[] = {
 			WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
 			WGL_CONTEXT_MINOR_VERSION_ARB, 3,
 			WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+			WGL_CONTEXT_FLAGS_ARB, (m_Diagnostics & DiagnosticDebugOutput) ? WGL_CONTEXT_DEBUG_BIT_ARB : 0,
 			0, 0
 		};
 		_hRC = nwglCreateContextAttribsARB(_hDC, 0, attribList);
@@ -3028,14 +3044,63 @@ bool CDriverGL3::activate()
 
 #elif defined (NL_OS_UNIX) && !defined(__EMSCRIPTEN__)
 
-	GLXContext nctx = glXGetCurrentContext();
-
-	if (nctx != nullptr && nctx != _ctx)
+	// also when no context is current: the release of the display deletes its objects in it
+	if (glXGetCurrentContext() != _ctx)
 		glXMakeCurrent(_dpy, _win, _ctx);
 
 #endif
 
 	return true;
+}
+
+// --------------------------------------------------
+void CDriverGL3::getCurrentContext(CCurrentContext &context) const
+{
+	context.Own = false;
+#if NL3D_GL3_EGL
+	context.Display = eglGetCurrentDisplay();
+	context.Draw = eglGetCurrentSurface(EGL_DRAW);
+	context.Read = eglGetCurrentSurface(EGL_READ);
+	context.Context = eglGetCurrentContext();
+	context.Own = context.Context == m_EglContext;
+#elif defined(USE_OPENGLES3)
+#elif defined(NL_OS_WINDOWS)
+	context.DC = wglGetCurrentDC();
+	context.Context = wglGetCurrentContext();
+	context.Own = context.Context == _hRC;
+#elif defined(NL_OS_MAC)
+	context.Context = [NSOpenGLContext currentContext];
+	context.Own = context.Context == _ctx;
+#elif defined(NL_OS_UNIX)
+	context.XDisplay = glXGetCurrentDisplay();
+	context.Draw = glXGetCurrentDrawable();
+	context.Context = glXGetCurrentContext();
+	context.Own = context.Context == _ctx;
+#endif
+}
+
+// --------------------------------------------------
+void CDriverGL3::makeCurrentAgain(const CCurrentContext &context) const
+{
+	// The context of this driver is gone with its display; when none was current, none is
+	if (context.Own)
+		return;
+#if NL3D_GL3_EGL
+	if (context.Context != EGL_NO_CONTEXT && !eglMakeCurrent(context.Display, context.Draw, context.Read, context.Context))
+		nlwarning("3D: the context that was current before the release of the display cannot be made current again (eglMakeCurrent 0x%x)",
+		    (uint)eglGetError());
+#elif defined(USE_OPENGLES3)
+#elif defined(NL_OS_WINDOWS)
+	if (context.Context && !wglMakeCurrent(context.DC, context.Context))
+		nlwarning("3D: the context that was current before the release of the display cannot be made current again (wglMakeCurrent %u)",
+		    (uint)GetLastError());
+#elif defined(NL_OS_MAC)
+	if (context.Context)
+		[context.Context makeCurrentContext];
+#elif defined(NL_OS_UNIX)
+	if (context.Context && !glXMakeCurrent(context.XDisplay, context.Draw, context.Context))
+		nlwarning("3D: the context that was current before the release of the display cannot be made current again (glXMakeCurrent)");
+#endif
 }
 
 // --------------------------------------------------

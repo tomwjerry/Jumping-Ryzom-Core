@@ -46,7 +46,7 @@ namespace NL3D
 {
 
 // ***************************************************************************
-const uint32 IDriver::InterfaceVersion = 0x78; // setWindowActivation
+const uint32 IDriver::InterfaceVersion = 0x7D; // CProgramStats::HeldPrograms (CProgramIndex::NlMaterialAmbient, setLights attenuationInFactors, profileSetupedLights, setDiagnostics, getProgramStats before it)
 
 // ***************************************************************************
 IDriver::IDriver() : _SyncTexDrvInfos( "IDriver::_SyncTexDrvInfos" )

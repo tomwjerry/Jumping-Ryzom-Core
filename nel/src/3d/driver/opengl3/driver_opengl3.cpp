@@ -356,11 +356,13 @@ CDriverGL3::CDriverGL3()
 	_LightTableUBOWrittenCount = 0;
 	_UserLightUBOWrittenCount = 0;
 	_UserLightUBODirty = true;
+	m_NbSetupLightCall = 0;
 	_MaxLightTableSize = NL_OPENGL3_MAX_LIGHT_TABLE_CAPACITY;
 	_CameraUBODirty = true;
 	_CameraUBOUploadDirty = false;
 	_LightTableObjCount = 0;
 	_NumPerPixelLights = 0;
+	m_LightTableAttenuationInFactors = false;
 	for (uint i = 0; i < MaxLight; ++i)
 	{
 		_LightTableObjIndices[i] = -1;
@@ -384,25 +386,10 @@ CDriverGL3::CDriverGL3()
 
 	m_VPBuiltinTouched = true;
 	
-	// for GL ES 3.0 compatibility
-#ifdef USE_OPENGLES3
-	m_PPClipPlanes = true; // GL ES 3.0: use PP-based clip plane discard, no native gl_ClipDistance
-	m_LinkedMegaShaders = true; // GL ES 3.0: always use linked VP+PP programs, SSO not available
-	m_SupportSSO = false; // GL ES 3.0: SSO not available (no GL_ARB_separate_shader_objects)
-#else
-	m_PPClipPlanes = false; // GL 3.3: use native gl_ClipDistance
-	m_LinkedMegaShaders = true; // GL 3.3: also useful, set true for both
-	m_SupportSSO = true; // GL 3.3: separable shader objects supported
-#endif
-	_DriverGLStates.setPPClipPlanes(m_PPClipPlanes);
+	initDisplayChoices();
 	// m_SupportNonUBOs = false; // testing strict mode, linked-only always implies ubo-only // TODO
 
-#if !FINAL_VERSION && defined(NL_DEBUG)
-	m_BuildUnusedPrograms = false; // set to test compilation of all possible mega shader variants
-#else
-	m_BuildUnusedPrograms = false;
-#endif
-	m_UseMegaShaders = true;
+	m_Diagnostics = 0;
 	m_UseMegaLightTableUBO = true;  // implied by m_UseMegaObjectUBO
 	m_UseMegaCameraUBO = true;      // implied by m_UseMegaObjectUBO
 	m_UseMegaObjectUBO = true;
@@ -442,9 +429,122 @@ CDriverGL3::~CDriverGL3()
 }
 
 // --------------------------------------------------
+// The text of the compiler of a shader that setupDisplay compiles to learn what the context has, a log line for each of
+// its lines
+static void logProbeText(const std::string &text)
+{
+	std::vector<std::string> lines;
+	explode(text, std::string("\n"), lines, true);
+	for (size_t i = 0; i < lines.size(); ++i)
+	{
+		std::string line = lines[i];
+		while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == ' '))
+			line.resize(line.size() - 1);
+		if (!line.empty())
+			nlinfo("3D:   %s", line.c_str());
+	}
+}
+
+// --------------------------------------------------
+void CDriverGL3::initDisplayChoices()
+{
+	// What a display chooses for itself, from what its context has, the diagnostics and what failed: each display
+	// starts from here, also a display set again on the same driver after a refused or a lesser one
+#ifdef USE_OPENGLES3
+	m_PPClipPlanes = true; // GL ES 3.0: PP-based clip plane discard, unless setupDisplay finds gl_ClipDistance
+	m_LinkedMegaShaders = true; // GL ES 3.0: always use linked VP+PP programs, SSO not available
+	m_LinkedDesktopGLSL = false; // GL ES 3.0: the linked programs are in the shading language of the context
+	m_SupportSSO = false; // GL ES 3.0: SSO not available (no GL_ARB_separate_shader_objects)
+#else
+	m_PPClipPlanes = false; // GL 3.3: use native gl_ClipDistance (in GLSL 3.30 where ES shaders lack it)
+	m_LinkedMegaShaders = true; // GL 3.3: also useful, set true for both
+	m_LinkedDesktopGLSL = false; // GL 3.3: chosen by setupDisplay
+	m_SupportSSO = true; // GL 3.3: separable shader objects supported
+#endif
+	_DriverGLStates.setPPClipPlanes(m_PPClipPlanes);
+	// every variant of the mega programs is built for IDriver::DiagnosticAllPrograms, see setupDisplay
+	m_BuildUnusedPrograms = false;
+	m_UseMegaShaders = true;
+	// the release of the display before let its combined programs go: a display set again without it keeps none
+	// of them, which would stand for variants that this one did not build
+	releaseCombinedPrograms();
+}
+
+// --------------------------------------------------
+void CDriverGL3::releaseCombinedPrograms()
+{
+	for (size_t i = 0; i < sizeof(m_MegaVP) / sizeof(m_MegaVP[0][0][0][0][0][0][0]); ++i)
+		(&m_MegaVP[0][0][0][0][0][0][0])[i] = nullptr;
+	for (size_t i = 0; i < sizeof(m_MegaPP) / sizeof(m_MegaPP[0][0][0][0][0][0][0][0][0]); ++i)
+		(&m_MegaPP[0][0][0][0][0][0][0][0][0])[i] = nullptr;
+	for (size_t i = 0; i < sizeof(m_MegaLinked) / sizeof(m_MegaLinked[0][0][0][0][0]); ++i)
+		(&m_MegaLinked[0][0][0][0][0])[i] = nullptr;
+}
+
+// --------------------------------------------------
+uint32 CDriverGL3::countCombinedPrograms() const
+{
+	uint32 count = 0;
+	for (size_t i = 0; i < sizeof(m_MegaVP) / sizeof(m_MegaVP[0][0][0][0][0][0][0]); ++i)
+		if ((&m_MegaVP[0][0][0][0][0][0][0])[i])
+			++count;
+	for (size_t i = 0; i < sizeof(m_MegaPP) / sizeof(m_MegaPP[0][0][0][0][0][0][0][0][0]); ++i)
+		if ((&m_MegaPP[0][0][0][0][0][0][0][0][0])[i])
+			++count;
+	for (size_t i = 0; i < sizeof(m_MegaLinked) / sizeof(m_MegaLinked[0][0][0][0][0]); ++i)
+		if ((&m_MegaLinked[0][0][0][0][0])[i])
+			++count;
+	return count;
+}
+
+// --------------------------------------------------
+void CDriverGL3::reportCombinedProgramError(const char *kind, const char *consequence)
+{
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	const char *version = (const char *)glGetString(GL_VERSION);
+	nlwarning("3D: The combined %s program %s that this context needs cannot be built: %s. Renderer %s, version %s. %s. "
+	          "Update the graphics driver; if the warning stays, report it with this log and the name of the graphics card",
+	    kind, m_CombinedProgramName.empty() ? "(unnamed)" : ("'" + m_CombinedProgramName + "'").c_str(),
+	    m_CombinedProgramError.empty() ? "no compiler text (see the log above)" : m_CombinedProgramError.c_str(),
+	    renderer ? renderer : "unknown", version ? version : "unknown", consequence);
+}
+
+// --------------------------------------------------
+void CDriverGL3::warnMissingMegaProgram(const std::string &variant)
+{
+	if (!m_MissingMegaWarned.insert(variant).second)
+		return;
+	nlwarning("3D: The combined program '%s' that a draw selects is not there and the draws that select it fail: "
+	          "setupDisplay did not build it for this context", variant.c_str());
+}
+
+// --------------------------------------------------
+void CDriverGL3::refuseDisplayForCombinedProgram(const char *kind)
+{
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	const char *version = (const char *)glGetString(GL_VERSION);
+#ifdef USE_OPENGLES3
+	const char *without = "an OpenGL ES context has no separable programs";
+#else
+	const char *without = "this context has no separable programs (GL_ARB_separate_shader_objects)";
+#endif
+	nlwarning("3D: The display is refused: the combined %s program %s cannot be built, and %s to draw with instead. "
+	          "Compiler: %s. Renderer %s, version %s. Update the graphics driver, or use another 3D driver; if the display "
+	          "stays refused, report it with this log and the name of the graphics card",
+	    kind, m_CombinedProgramName.empty() ? "(unnamed)" : ("'" + m_CombinedProgramName + "'").c_str(), without,
+	    m_CombinedProgramError.empty() ? "no compiler text (see the log above)" : m_CombinedProgramError.c_str(),
+	    renderer ? renderer : "unknown", version ? version : "unknown");
+	// what the display made so far goes with it, as when a display is released
+	_Initialized = true;
+	release();
+}
+
 bool CDriverGL3::setupDisplay()
 {
 	H_AUTO_OGL(CDriverGL3_setupDisplay)
+
+	// what the display before chose for itself is not this one's
+	initDisplayChoices();
 
 	// Driver caps.
 	//=============
@@ -454,6 +554,16 @@ bool CDriverGL3::setupDisplay()
 	explode(_Extensions.toString(), string("\n"), lines);
 	for (uint i = 0; i < lines.size(); i++)
 		nlinfo("3D: %s", lines[i].c_str());
+
+	// Diagnostics: from here on the debug messages of the context, if asked for, and the draws of this display
+	if (m_Diagnostics & DiagnosticDebugOutput)
+		enableDebugOutput();
+	m_BuildUnusedPrograms = (m_Diagnostics & DiagnosticAllPrograms) != 0;
+	m_ProgramStats = CProgramStats();
+	// the warnings of the pairs of programs that cannot be linked are said again for this display, and those of
+	// the combined programs that are not there
+	m_UnlinkedWarned.clear();
+	m_MissingMegaWarned.clear();
 
 #if NL3D_GL3_EGL
 #elif defined(NL_OS_WINDOWS)
@@ -487,7 +597,12 @@ bool CDriverGL3::setupDisplay()
 	}
 	if (m_SupportSSO)
 	{
-		if (!_Extensions.ARBSeparateShaderObjects)
+		if (_Extensions.ARBSeparateShaderObjects && (m_Diagnostics & DiagnosticNoSeparablePrograms))
+		{
+			m_SupportSSO = false;
+			nlinfo("3D: the driver does as on a context without separable programs, as its diagnostics ask");
+		}
+		else if (!_Extensions.ARBSeparateShaderObjects)
 		{
 			m_SupportSSO = false;
 			if (!m_UseMegaShaders || !m_LinkedMegaShaders)
@@ -501,6 +616,60 @@ bool CDriverGL3::setupDisplay()
 			}
 		}
 	}
+#ifndef USE_OPENGLES3
+	// The shading language of the linked programs. Their text is OpenGL ES 3.00, the language of the
+	// OpenGL ES and WebGL builds of this driver, and their clip variants write gl_ClipDistance, which
+	// ES 3.00 has only from GL_EXT_clip_cull_distance, an OpenGL ES extension. Whether a desktop
+	// context gives it to the ES shaders it compiles is up to the implementation:
+	// GL_ARB_ES3_compatibility says nothing of the ES extensions, and AMD lists the extension for its
+	// desktop context while its ES compiler refuses it (with "enable" that is only a warning, and
+	// gl_ClipDistance is then undeclared). There, and where the context has no ES 3.00 at all
+	// (OpenGL 4.1 on macOS), the linked programs are compiled as GLSL 3.30, whose gl_ClipDistance is
+	// core: the ES 3.00 text of every linked stage, the driver's and the engine's, is a 3.30 shader
+	// once its #version line says so (see compileProgram). The choice is one for the context: an ES
+	// stage cannot be linked with a desktop one (GLSL 4.60, section 3.3). The clip distances are
+	// the vertex programs' on a desktop context either way; only OpenGL ES clips in the pixel programs.
+	m_LinkedMegaShaders = true;
+	m_PPClipPlanes = false;
+	_DriverGLStates.setPPClipPlanes(m_PPClipPlanes);
+	{
+		std::string esLog;
+		if (!_Extensions.ARBES3Compatibility)
+		{
+			m_LinkedDesktopGLSL = true;
+			nlinfo("3D: the linked programs are compiled as GLSL 3.30, the context has no OpenGL ES 3.00 shading language (OpenGL 4.3 or GL_ARB_ES3_compatibility)");
+		}
+		else if (!supportESShaderClipDistance(esLog))
+		{
+			m_LinkedDesktopGLSL = true;
+			nlinfo("3D: the linked programs are compiled as GLSL 3.30, the OpenGL ES 3.00 shaders of this context have no gl_ClipDistance (GL_EXT_clip_cull_distance): a shader that requires it does not compile%s",
+			    esLog.empty() ? ", the compiler gives no text" : ", the compiler says:");
+			logProbeText(esLog);
+		}
+		else
+		{
+			m_LinkedDesktopGLSL = false;
+			nlinfo("3D: the linked programs are compiled in the OpenGL ES 3.00 shading language, with gl_ClipDistance from GL_EXT_clip_cull_distance");
+		}
+	}
+#else
+	// An OpenGL ES context: the vertex programs write the clip distances where the ES shaders have
+	// them (GL_EXT_clip_cull_distance), the pixel programs discard what is behind the planes elsewhere
+	// (WebGL names its extension otherwise, and ANGLE on Direct3D has none)
+	{
+		std::string esLog;
+		m_PPClipPlanes = !supportESShaderClipDistance(esLog);
+		_DriverGLStates.setPPClipPlanes(m_PPClipPlanes);
+		if (m_PPClipPlanes)
+		{
+			nlinfo("3D: clip planes in the pixel programs, the shaders of this context have no gl_ClipDistance (GL_EXT_clip_cull_distance): a shader that requires it does not compile%s",
+			    esLog.empty() ? ", the compiler gives no text" : ", the compiler says:");
+			logProbeText(esLog);
+		}
+		else
+			nlinfo("3D: clip planes through gl_ClipDistance (GL_EXT_clip_cull_distance)");
+	}
+#endif
 
 	// All User Light are disabled by Default
 	for (uint i = 0; i < MaxLight; ++i)
@@ -689,36 +858,61 @@ bool CDriverGL3::setupDisplay()
 
 	nglGenBuffers(1, &_PixelUploadPBO);
 
+	// The combined programs. Where one that the context needs cannot be built, a context with separable programs
+	// still draws: with the programs generated for each material instead of the combined ones, with the separable
+	// combined programs instead of the linked ones. A context without them (OpenGL ES, a desktop context without
+	// GL_ARB_separate_shader_objects) has nothing else to draw with: the display is refused.
+	m_CombinedProgramError.clear();
+	m_CombinedProgramName.clear();
+	// IDriver::DiagnosticPerMaterialPrograms: the display draws with the programs generated for each material, as a
+	// reference of what the combined ones draw; nothing failed, so nothing is said but that
+	if (m_Diagnostics & DiagnosticPerMaterialPrograms)
+	{
+		if (m_SupportSSO)
+		{
+			m_UseMegaShaders = false;
+			nlinfo("3D: the display draws with the programs generated for each material, as the diagnostics of the driver ask");
+		}
+		else
+			nlinfo("3D: the diagnostics of the driver ask for the programs generated for each material, which need separable programs: the display draws with the combined ones");
+	}
 	if (m_UseMegaShaders)
 	{
+		const char *failed = nullptr;
 		if (!initMegaVertexPrograms())
-		{
-			nlwarning("GL3: Failed to init mega vertex programs, falling back to per-material shaders");
-#ifdef NL_DEBUG
-			nlerror("GL3: Mega vertex program init failed");
-#endif
-			m_UseMegaShaders = false;
-		}
+			failed = "vertex";
 		else if (!initMegaPixelPrograms())
+			failed = "pixel";
+		if (failed)
 		{
-			nlwarning("GL3: Failed to init mega pixel programs, falling back to per-material shaders");
-#ifdef NL_DEBUG
-			nlerror("GL3: Mega pixel program init failed");
-#endif
+			if (!m_SupportSSO)
+			{
+				refuseDisplayForCombinedProgram(failed);
+				return false;
+			}
+			reportCombinedProgramError(failed, "The driver draws with the programs it generates for each material instead, which are slower");
 			m_UseMegaShaders = false;
 		}
 		else
 			nlinfo("GL3: Mega shaders initialized");
 	}
+	// Without the combined programs nothing is linked (a program of the user is linked with a combined one, or with a
+	// program of the user, by setupUserLinkedPrograms, which the draws of the programs generated for each material do
+	// not go through): the programs of the user are compiled from their separable sources, which are stages of the
+	// pipeline the programs of each material draw with
+	if (!m_UseMegaShaders)
+		m_LinkedMegaShaders = false;
 
 	if (m_LinkedMegaShaders && m_UseMegaShaders)
 	{
 		if (!initMegaLinkedPrograms())
 		{
-			nlwarning("GL3: Failed to link mega programs, falling back to SSO");
-#ifdef NL_DEBUG
-			nlerror("GL3: Mega linked program init failed");
-#endif
+			if (!m_SupportSSO)
+			{
+				refuseDisplayForCombinedProgram("linked");
+				return false;
+			}
+			reportCombinedProgramError("linked", "The driver draws with the separable combined programs instead");
 			m_LinkedMegaShaders = false;
 		}
 		else
@@ -748,6 +942,7 @@ bool CDriverGL3::setupDisplay()
 	_PrimitiveProfileOut.reset();
 	_NbSetupMaterialCall = 0;
 	_NbSetupModelMatrixCall = 0;
+	m_NbSetupLightCall = 0;
 
 	// Reset the vbl interval
 	setSwapVBLInterval(_Interval);
@@ -1022,6 +1217,7 @@ bool CDriverGL3::swapBuffers()
 	_PrimitiveProfileOut.reset();
 	_NbSetupMaterialCall= 0;
 	_NbSetupModelMatrixCall= 0;
+	m_NbSetupLightCall = 0;
 
 	// Reset the texture set
 	_TextureUsed.clear();
@@ -1255,6 +1451,14 @@ bool CDriverGL3::release()
 		return true;
 	}
 
+	// The objects of the display are deleted in its own context: the current one can be another driver's, whose
+	// objects of the same names would go instead. That one, another driver's or the application's, is current again
+	// once the display is released (makeCurrentAgain)
+	CCurrentContext previous;
+	getCurrentContext(previous);
+	activate();
+	m_WhiteTexture = nullptr;
+
 	// hide window
 	showWindow(false);
 
@@ -1273,6 +1477,7 @@ bool CDriverGL3::release()
 	for (CHashSet<CPPBuiltin, CPPBuiltinHashTraits>::iterator it(m_PPBuiltinCache.begin()), end(m_PPBuiltinCache.end()); it != end; ++it)
 		delete it->PixelProgram;
 	m_PPBuiltinCache.clear();
+	releaseCombinedPrograms();
 
 	// Delete the buffers of the uniform blocks and of the indices: the ones of the
 	// driver itself in per-buffer mode, the streams in stream mode. The handles into
@@ -1336,6 +1541,10 @@ bool CDriverGL3::release()
 
 	// destroy window and associated ressources
 	destroyWindow();
+
+	// the context that was current before the release, when it was not the one that is gone (before unInit, which
+	// closes the connection of the driver to its display)
+	makeCurrentAgain(previous);
 
 	// other uninitializations
 	unInit();
@@ -1521,6 +1730,18 @@ void CDriverGL3::getZBufferPart (std::vector<float>  &zbuffer, NLMISC::CRect &re
 	H_AUTO_OGL(CDriverGL3_getZBufferPart)
 	zbuffer.clear();
 
+#ifdef USE_OPENGLES3
+	// glReadPixels of OpenGL ES 3.0 reads the colour buffer only (OpenGL ES 3.0, section 4.3.2):
+	// GL_DEPTH_COMPONENT is a GL error there (ANGLE: "Invalid format and type combination") and
+	// returns nothing
+	static bool s_Warned = false;
+	if (!s_Warned)
+	{
+		nlwarning("3D: The depth buffer cannot be read back under OpenGL ES 3.0, getZBuffer returns no values");
+		s_Warned = true;
+	}
+	(void)rect;
+#else
 	if (clipRect(rect))
 	{
 		zbuffer.resize(rect.Width*rect.Height);
@@ -1529,6 +1750,7 @@ void CDriverGL3::getZBufferPart (std::vector<float>  &zbuffer, NLMISC::CRect &re
 		// in GL 3.3 core profile. Depth readback returns raw values without transfer.
 		glReadPixels (rect.X, rect.Y, rect.Width, rect.Height, GL_DEPTH_COMPONENT , GL_FLOAT, &(zbuffer[0]));
 	}
+#endif
 }
 
 void CDriverGL3::getZBuffer (std::vector<float>  &zbuffer)
@@ -1645,6 +1867,11 @@ uint32			CDriverGL3::profileSetupedModelMatrix() const
 	return _NbSetupModelMatrixCall;
 }
 
+// ***************************************************************************
+uint32 CDriverGL3::profileSetupedLights() const
+{
+	return m_NbSetupLightCall;
+}
 
 // ***************************************************************************
 void			CDriverGL3::enableUsedTextureMemorySum (bool enable)
@@ -2118,6 +2345,103 @@ void CDriverGL3::displayBench (class NLMISC::CLog *log)
 	CHTimer::displayByExecutionPath(log, CHTimer::TotalTime);
 	CHTimer::display(log, CHTimer::TotalTime);
 	CHTimer::display(log, CHTimer::TotalTimeWithoutSons);
+}
+
+// ***************************************************************************
+uint32 CDriverGL3::setDiagnostics(uint32 options)
+{
+	uint32 supported = DiagnosticDebugOutput | DiagnosticAllPrograms | DiagnosticProgramSources | DiagnosticNoSeparablePrograms
+	    | DiagnosticFailCombinedVertexProgram | DiagnosticFailLinkedProgram;
+#ifndef USE_OPENGLES3
+	// the programs generated for each material are separable GLSL 3.30 programs, which OpenGL ES has not
+	supported |= DiagnosticPerMaterialPrograms;
+#endif
+	m_Diagnostics = options & supported;
+	return supported;
+}
+
+// ***************************************************************************
+bool CDriverGL3::getProgramStats(CProgramStats &stats) const
+{
+	stats = m_ProgramStats;
+	stats.CombinedPrograms = m_UseMegaShaders;
+	stats.LinkedPrograms = m_UseMegaShaders && m_LinkedMegaShaders;
+	stats.PixelClipPlanes = m_PPClipPlanes;
+	stats.HeldPrograms = countCombinedPrograms() + (uint32)m_VPBuiltinCache.size() + (uint32)m_PPBuiltinCache.size();
+	return true;
+}
+
+// ***************************************************************************
+namespace {
+
+const char *debugSourceName(GLenum source)
+{
+	switch (source)
+	{
+	case NL_GL_DEBUG_SOURCE_API: return "API";
+	case NL_GL_DEBUG_SOURCE_WINDOW_SYSTEM: return "window system";
+	case NL_GL_DEBUG_SOURCE_SHADER_COMPILER: return "shader compiler";
+	case NL_GL_DEBUG_SOURCE_THIRD_PARTY: return "third party";
+	case NL_GL_DEBUG_SOURCE_APPLICATION: return "application";
+	default: return "other source";
+	}
+}
+
+const char *debugTypeName(GLenum type)
+{
+	switch (type)
+	{
+	case NL_GL_DEBUG_TYPE_ERROR: return "error";
+	case NL_GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR: return "deprecated behavior";
+	case NL_GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR: return "undefined behavior";
+	case NL_GL_DEBUG_TYPE_PORTABILITY: return "portability";
+	case NL_GL_DEBUG_TYPE_PERFORMANCE: return "performance";
+	default: return "other";
+	}
+}
+
+const char *debugSeverityName(GLenum severity)
+{
+	switch (severity)
+	{
+	case NL_GL_DEBUG_SEVERITY_HIGH: return "high";
+	case NL_GL_DEBUG_SEVERITY_MEDIUM: return "medium";
+	case NL_GL_DEBUG_SEVERITY_LOW: return "low";
+	case NL_GL_DEBUG_SEVERITY_NOTIFICATION: return "notification";
+	default: return "unknown";
+	}
+}
+
+// Called by the implementation in the thread of the GL call that has the message (synchronous output)
+void NL_GL_DEBUG_APIENTRY debugOutputCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar *message, const void * /* userParam */)
+{
+	std::string text;
+	if (message)
+		text = (length >= 0) ? std::string(message, (size_t)length) : std::string(message);
+	if (type == NL_GL_DEBUG_TYPE_ERROR || type == NL_GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR || severity == NL_GL_DEBUG_SEVERITY_HIGH)
+		nlwarning("3D: GL debug, %s from the %s (id %u, severity %s): %s", debugTypeName(type), debugSourceName(source), (uint)id, debugSeverityName(severity), text.c_str());
+	else
+		nlinfo("3D: GL debug, %s from the %s (id %u, severity %s): %s", debugTypeName(type), debugSourceName(source), (uint)id, debugSeverityName(severity), text.c_str());
+}
+
+} // namespace
+
+void CDriverGL3::enableDebugOutput()
+{
+	bool khrDebug = false;
+	if (!setupDebugOutput(khrDebug))
+	{
+		nlwarning("3D: The debug output is asked for, the context has none (OpenGL 4.3, GL_KHR_debug or GL_ARB_debug_output)");
+		return;
+	}
+	// GL_DEBUG_OUTPUT is the switch of GL_KHR_debug, on by default only in a debug context;
+	// GL_ARB_debug_output has no such state
+	if (khrDebug)
+		glEnable(NL_GL_DEBUG_OUTPUT);
+	glEnable(NL_GL_DEBUG_OUTPUT_SYNCHRONOUS);
+	nglDebugMessageControl(NL_GL_DONT_CARE, NL_GL_DONT_CARE, NL_GL_DONT_CARE, 0, nullptr, GL_TRUE);
+	nglDebugMessageCallback(debugOutputCallback, this);
+	nlinfo("3D: The debug messages of the context go into the log, synchronously");
 }
 
 #ifdef NL_DEBUG
