@@ -1565,8 +1565,9 @@ void CEntityCL::pacsFinalizeMove()	// virtual
 				pacsPos (pos ());
 			}
 
-			// If the entity do not fly, update Z value (X,Y should be the same or close and to avoid a pb with a too small move, just keep them)
-			if(!flyer() && !_Primitive->getDontSnapToGround())
+			// Airborne users get their predicted Z from PACS. Replicated airborne
+			// entities already receive their Z through vect in pacsMove().
+			if(!flyer() && (!_Primitive->getDontSnapToGround() || isUser()))
 				pos().z = _FinalPacsPos.z;
 		}
 	}

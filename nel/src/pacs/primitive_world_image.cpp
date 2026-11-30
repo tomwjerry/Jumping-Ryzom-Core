@@ -209,6 +209,7 @@ void CPrimitiveWorldImage::doMove (CGlobalRetriever &retriever, CCollisionSurfac
 	else
 	{
 		_Position.setGlobalPosKeepZ(retriever.doMove(_Position.getGlobalPos(), _DeltaPosition, (float)ratio, surfaceTemp, false), retriever);
+		_Position.moveZ(_DeltaPosition.z * ratio);
 	}
 
 
