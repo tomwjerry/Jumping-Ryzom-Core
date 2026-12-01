@@ -66,6 +66,7 @@ class QTimer;
 namespace NL3D {
 class CAnimation;
 class CMaterial;
+class CTileBank;
 }
 
 namespace NLMTLDOC {
@@ -238,6 +239,17 @@ public:
 	/// The shapes of the file, built in memory (the .max shape build or the assimp import and build,
 	/// skinned meshes rigid, lightmapped materials with the normal shader).
 	const std::vector<SDocShape> &shapes() const { return m_Shapes; }
+	/// The landscape zones of the patch nodes (a .max file), as the zone export builds them.
+	const std::vector<SDocZone> &zones() const { return m_Zones; }
+	/// The tile bank of the zones, made from its source (doc/landscape.h); null with the reason when not found.
+	const NL3D::CTileBank *zoneBank() const { return m_ZoneBank.get(); }
+	const QString &zoneBankProblem() const { return m_ZoneBankProblem; }
+	const QString &zoneBankFile() const { return m_ZoneBankFile; }
+	/// The meshes that cast shadows on the zones when the zone lighter lights them, as the load built them.
+	const std::vector<SDocZoneCaster> &zoneCasters() const { return m_ZoneCasters; }
+	/// The file of each of their alpha-test textures, found as the view finds textures (the project's texture
+	/// folders); missing lists those not found ("'texture' of 'mesh'").
+	std::map<std::string, std::string> zoneCasterTextureFiles(QStringList &missing) const;
 	/// Where a material is used: every material index of a shape built from it (an assimp material
 	/// that duplicates its name gives its slots too). A material the optimisation dropped, or that a
 	/// water shape is built from, has no place.
@@ -509,6 +521,8 @@ private:
 	void scheduleRebuild(TNodeId id);
 	void runScheduledRebuild();
 	void setSaveNotes(const QStringList &notes);
+	/// The lines of m_Replaced whose text the material still has.
+	QStringList replacedNotes() const;
 
 	CSession *m_Session;
 	QString m_Path;
@@ -520,6 +534,18 @@ private:
 	TLoadState m_LoadState;
 	std::vector<SProblem> m_Messages;
 	QStringList m_SaveNotes;
+	/// The texts of this session in which the file's form replaced a character (IBackend::storedParams): the
+	/// material, its parameters with the text as stored, and the line that says it. The next save tells the
+	/// lines whose text is still there; a revert and a new file forget them.
+	struct SReplacedText
+	{
+		TNodeId Id;
+		/// Texture slot, file of the multi bitmap, and the text as stored
+		std::vector<std::pair<uint, uint>> Where;
+		std::vector<std::string> Stored;
+		QStringList Lines;
+	};
+	std::vector<SReplacedText> m_Replaced;
 	QString m_ReadOnlyReason;
 	/// m_ReadOnlyReason is the model file being read-only on disk alone (SLoadResult::ReadOnlyOnDisk).
 	bool m_ReadOnlyOnDisk = false;
@@ -528,6 +554,11 @@ private:
 	std::vector<TNodeId> m_TopLevel;
 	std::map<TNodeId, CMaterialNode> m_LoadedNodes;
 	std::vector<SDocShape> m_Shapes;
+	std::vector<SDocZone> m_Zones;
+	std::shared_ptr<NL3D::CTileBank> m_ZoneBank;
+	QString m_ZoneBankProblem;
+	QString m_ZoneBankFile;
+	std::vector<SDocZoneCaster> m_ZoneCasters;
 	TNodeId m_LastId;
 	/// The scene, as it is now and as the load or the last save had it
 	std::map<TSceneNodeId, SSceneNode> m_SceneNodes;

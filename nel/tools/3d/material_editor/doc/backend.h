@@ -52,6 +52,7 @@ namespace NL3D {
 class CAnimation;
 class CLightmapScene;
 class CMaterial;
+class CTileBank;
 }
 
 namespace NLMISC {
@@ -124,6 +125,15 @@ struct SLoadResult
 	std::vector<CMaterialNode> Nodes;
 	std::vector<TNodeId> TopLevel;
 	std::vector<SDocShape> Shapes;
+	/// The landscape zones of the patch nodes (a .max file), the tile bank they are drawn with (null when it is
+	/// not found: ZoneBankProblem says what was looked for and where).
+	std::vector<SDocZone> Zones;
+	std::shared_ptr<NL3D::CTileBank> ZoneBank;
+	/// The source file the bank is made from.
+	QString ZoneBankFile;
+	QString ZoneBankProblem;
+	/// The meshes that cast shadows on them when they are lit (SDocZoneCaster).
+	std::vector<SDocZoneCaster> ZoneCasters;
 	/// The files the document depends on (the model, the sidecar even when it does not exist yet): the
 	/// document compares their stamps before it saves.
 	QStringList Files;
@@ -343,6 +353,18 @@ public:
 		(void)reason;
 		return true;
 	}
+	/// The parameters as the file will hold them. A kind of file that stores a text in a form that cannot
+	/// hold every character (a .max file keeps the file names of a NeL Multi Bitmap as 8-bit characters of
+	/// the Windows-1252 code page, and what that cannot hold as '_') changes such a text to the text as
+	/// stored, and adds one line per text in which a character was replaced. The document takes the result
+	/// as the value of the edit, so that a field shows what the file holds, and tells the user.
+	virtual void storedParams(const CDocument &document, TNodeId id, NLMTL::CMaterialParams &params, QStringList *replaced) const
+	{
+		(void)document;
+		(void)id;
+		(void)params;
+		(void)replaced;
+	}
 	/// Whether a save would write the material under a new name.
 	/// Whether a material may take a name: the backend's rule, as its materials are bound (by reference in a .max file,
 	/// where any name the writer stores will do; by name where a sidecar binds them, whose backend refuses renames).
@@ -374,6 +396,22 @@ public:
 		return false;
 	}
 	//@}
+
+	/// Save As glTF of a model this backend writes as a glTF itself (a glTF or a .glb: a copy of it): the model at target
+	/// (absolute, '/' separators, the format of the model's file) with the NeL data of its materials in their own extras,
+	/// as a save into the model file writes it (the edited materials, the entries of the sidecar, the data the file holds),
+	/// and the materials of the primitives as the document assigns them. The model file, its sidecar and the backend stay
+	/// as they are. written receives the files written (target first), notes what to know about the copy. False, with the
+	/// reason, when nothing was written. The default refuses.
+	virtual bool writeGltfCopy(const CDocument &document, const QString &target, QStringList &written, QStringList &notes, QString &error)
+	{
+		(void)document;
+		(void)target;
+		written.clear();
+		notes.clear();
+		error = "This kind of model is not written as a glTF by the editor.";
+		return false;
+	}
 
 	/// The lightmap scene of the document for the lightmap preview (ILightmapSceneSource), with self the
 	/// document's ownership of this backend, which the source keeps while it collects. NULL with the reason

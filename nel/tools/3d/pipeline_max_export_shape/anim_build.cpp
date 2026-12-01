@@ -56,6 +56,7 @@
 #include "../pipeline_max/storage_object.h"
 
 #include "../pipeline_max_export_common/export_ids.h"
+#include "../pipeline_max_export_common/node_props.h"
 
 using namespace PIPELINE::MAX;
 using namespace PIPELINE::MAX::BUILTIN;
@@ -103,11 +104,12 @@ bool isAnimToBeExported(INode &node)
 	// and the node must not be DONOTEXPORT / COLLISION / COLLISION_EXTERIOR.
 	if (getAppDataInt(node, NEL3D_APPDATA_AUTOMATIC_ANIMATION, 0) == 0)
 		return false;
-	if (getAppDataStr(node, NEL3D_APPDATA_DONOTEXPORT, "") == "1")
+	CNodeImpl *n = dynamic_cast<CNodeImpl *>(&node);
+	if (NODEPROPS::nodePropBool(n, NLSCENEPROPS::DontExport))
 		return false;
-	if (getAppDataStr(node, NEL3D_APPDATA_COLLISION, "") == "1")
+	if (NODEPROPS::nodePropBool(n, NLSCENEPROPS::Collision))
 		return false;
-	if (getAppDataStr(node, NEL3D_APPDATA_COLLISION_EXTERIOR, "") == "1")
+	if (NODEPROPS::nodePropBool(n, NLSCENEPROPS::CollisionExterior))
 		return false;
 	return true;
 }
@@ -216,9 +218,11 @@ static uint addMtlTracks(NL3D::CAnimation &animation, CSceneClass *mtl, const st
 			n += addMtlTracks(animation, mm->subMaterial(s), parentName);
 
 	// A NeL Material of a version without a parameter table is exported without its texture
-	// matrix (buildSceneMaterial), so it has no texture matrix tracks either
+	// matrix (buildSceneMaterial), so it has no texture matrix tracks either; nor has one whose
+	// blocks do not match the definition the file stores, which is not read (nelMaterialBlocksMismatch)
 	CSceneClass *nel = firstNelMaterial(mtl);
-	if (nel && nelMaterialHasParamTable(nel))
+	std::string mismatch;
+	if (nel && nelMaterialHasParamTable(nel) && !nelMaterialBlocksMismatch(nel, mismatch))
 	{
 		std::vector<SPB2Block> blocks;
 		readObjectPB2Blocks(nel, blocks);

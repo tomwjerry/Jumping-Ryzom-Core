@@ -139,6 +139,7 @@ public:
 	bool canEditTrack(const CDocument &document, TNodeId id, uint slot, NLMTL::TTexMatCoord coord, QString *reason) const override;
 	bool writesControllerValues() const override { return true; }
 	bool canWriteParams(const CDocument &document, TNodeId id, const NLMTL::CMaterialParams &after, QString *reason) const override;
+	void storedParams(const CDocument &document, TNodeId id, NLMTL::CMaterialParams &params, QStringList *replaced) const override;
 	bool canRename(const CDocument &document, TNodeId id, const QString &name, QString *reason) const override;
 
 	/// A hook for the tests alone, which the editor never sets: called by load() while it holds the shared build's
@@ -215,6 +216,9 @@ private:
 	void readSceneData();
 	/// The nodes of the scene as document data (load, under the shared build).
 	void readSceneNodes(SLoadResult &result, const MAXSHAPE::SSceneShapes &shapes);
+	/// The zones of the patch nodes, built by the zone exporter's library as the zone process builds them; what
+	/// the export makes of each patch node for readSceneNodes.
+	void readZones(SLoadResult &result);
 
 	PMAXLOAD::SLoadedMax m_Scene;
 	std::vector<SFileLight> m_FileLights;
@@ -249,6 +253,15 @@ private:
 	std::vector<PIPELINE::MAX::BUILTIN::INode *> m_SceneNodeObjects;
 	std::vector<uint32> m_SceneNodeIndex;
 	std::vector<TNodeId> m_LoadedAssignment;
+	/// What the zone export makes of a patch node (readZones): the words of the Scene panel, whether it writes a
+	/// zone of it, the node's zone in SLoadResult::Zones.
+	struct SZoneExport
+	{
+		QString Text;
+		bool Exports = false;
+		size_t Zone = 0;
+	};
+	std::map<const PIPELINE::MAX::BUILTIN::INode *, SZoneExport> m_ZoneExports;
 	double m_SceneReadSeconds = 0.0;
 	/// During a rebuild: the document whose parameters the build reads.
 	const CDocument *m_Building;
