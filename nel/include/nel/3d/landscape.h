@@ -137,8 +137,8 @@ class CLandscape : public NLMISC::CRefCount
 {
 public:
 	// The bank of tiles information. Each time you change the bank, you should call CLandscape::initTileBanks();
-	CTileBank		TileBank = CTileBank();
-	CTileFarBank	TileFarBank = CTileFarBank();
+	CTileBank		TileBank;
+	CTileFarBank	TileFarBank;
 	class CLandscapeModel	*OwnerModel;
 
 public:

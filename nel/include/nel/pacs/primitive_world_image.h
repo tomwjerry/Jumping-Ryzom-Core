@@ -414,13 +414,6 @@ private:
 			_3dPosition=newPos;
 		}
 
-		// Move vertically without changing the surface selected by the retriever.
-		void										moveZ (double delta)
-		{
-			_3dPosition.z += delta;
-			_GlobalPosition.LocalPosition.Estimation.z += (float)delta;
-		}
-
 		// Return the global position
 		const UGlobalPosition&						getGlobalPos () const
 		{
