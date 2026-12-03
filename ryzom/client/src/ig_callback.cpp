@@ -52,6 +52,7 @@
 #define new DEBUG_NEW
 #endif
 
+#define RZ_PRIM_ZEXT_BLOCK_AVOIDANCE 2.0f
 H_AUTO_DECL(RZ_IGCallback)
 
 ///===================================================================================

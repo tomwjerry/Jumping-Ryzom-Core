@@ -55,7 +55,7 @@
     "qt": {
       "description": "Builds with QT",
       "dependencies": [
-        "qt5"
+        "qtbase"
       ]
     },
     "mysql": {
